@@ -62,7 +62,7 @@ Click **Ajustes…** in the panel or in the tray menu. The first four are on by 
 
 Linde checks GitHub once a day, a few seconds after it starts, and now and then when you choose **Buscar actualizaciones…** in the tray menu. When a newer version is published a small card appears in the bottom right corner of the screen; **Actualizar** downloads the installer, checks it against the SHA-256 and size that the release announces, runs it silently and starts Linde again. If you choose **Más tarde**, nothing else happens until the next check.
 
-The check is silent when there is nothing new or when it cannot reach GitHub, and the app keeps working offline as usual. A copy installed with the setup updates itself; a portable folder has nothing to install over, so it opens the release page instead, and you replace the folder by hand.
+The check is silent when there is nothing new or when it cannot reach GitHub, and the app keeps working offline as usual. A check you start yourself from the tray always answers, even when there is nothing to install or GitHub cannot be reached. A copy installed with the setup updates itself; a portable folder has nothing to install over, so it opens the release page instead, and you replace the folder by hand.
 
 The downloads come only from `github.com/NachoPola16/linde/releases`, over HTTPS. The packages and the update manifest are unsigned: the hash proves the file arrived complete and is the one that release published, and the trust rests on the GitHub account. Read the changes of each version on the release page before updating if you prefer.
 
@@ -92,7 +92,7 @@ Settings are saved as `ajustes.xml` and the saved layout as `disposicion.xml`, n
 
 ## Build and test
 
-On 64-bit Windows, run these commands from the repository root in PowerShell. Use an interactive Windows 11 session for the window tests, and stop other layout managers (PersistentWindows, FancyZones) meanwhile: they move the test windows and the position checks fail at random.
+On 64-bit Windows, run these commands from the repository root in PowerShell. Use an interactive Windows 11 session for the window tests, and stop other layout managers (PersistentWindows, FancyZones) meanwhile: they move the test windows and the position checks fail at random. The test script stops a running Linde resident by itself and starts it again when it ends, because placing windows as they open would move the test windows too.
 
 ```powershell
 .\linde\build.ps1

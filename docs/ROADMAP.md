@@ -1,6 +1,6 @@
 # Restoring a whole desktop layout
 
-Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app.
+Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner.
 
 | Still to do | How to tell it works |
 | --- | --- |
@@ -18,13 +18,14 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - Monitors are recognised by model (the EDID manufacturer and product) and resolution, not by where Windows puts them. Each saved position remembers its monitor and the corner of that monitor, so the same screens in another arrangement still get their windows back (unit tests in `pruebas.ps1`; the VM with two identical virtual monitors tells them apart as `#1` and `#2`). Two identical monitors are told apart by their order from the left: swapping them swaps their windows. Layouts saved by earlier versions are still used when no saved layout matches the new signature.
 - In the VM, Windows itself already moves windows with their monitors when the arrangement changes, so that test guards against regressions; the translation is proved by the unit tests.
 - The saved layout remembers each window's virtual desktop, and the tests cover the matching an app reopening a window uses: each saved place goes to one window only, so two windows of the same program opened at once take different places, and a layout saved by an earlier version (no desktop) still moves windows without touching their desktops.
-- The update path is covered without the network (`pruebas.ps1`): version comparison, a manifest that is too big, names another file, carries a bad hash or size or a version that is not newer is refused, a download with a wrong size or hash is deleted instead of run, an installer changed after the download is not launched, the uninstall key tells an installed copy from a folder, and a failed check only leaves a reason. `release.yml` refuses a tag that does not match the version compiled into the resident.
+- The update path is covered without the network (`pruebas.ps1`): version comparison, a manifest that is too big, names another file, carries a bad hash or size or a version that is not newer is refused, a download with a wrong size or hash is deleted instead of run, an installer changed after the download is not launched, the uninstall key tells an installed copy from a folder, and a failed check only leaves a reason. The version it compares with is read from the file version the build sets; a test fails if it ever reads the always-zero assembly version again. `release.yml` refuses a tag that does not match the version compiled into the resident.
+- An update between two real releases has run: a copy of 1.4.0 downloaded 1.4.1 from the published release, checked its SHA-256 and size, installed it silently and the setup started the resident again. The manifest of each release was matched against the file it names. The check that starts on its own stays silent, and only a check from the tray reports a result.
+- `pruebas.ps1` stops a running Linde resident while it runs and starts it again afterwards: with placing-as-apps-open turned on, the resident moved the test windows and made the position checks fail at random.
 
 ## Smaller pending items
 
 - The panel is Spanish only.
 - Error message boxes still use the standard Windows style.
-- Check the first in-app update between two real releases (1.4.0 to the next), including the silent restart of the resident.
 
 ## When to switch
 
