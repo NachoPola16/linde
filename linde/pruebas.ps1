@@ -641,6 +641,10 @@ static class Pruebas {
         Actualizaciones.Abrir = delegate(string url) { throw new InvalidOperationException("sin red en las pruebas"); };
         var sinRed = Actualizaciones.Comprobar("1.3.0");
         Verificar(sinRed.Nueva == null && sinRed.Fallo != null, "sin conexión la comprobación solo deja el motivo");
+        // AssemblyVersion is never set, so the file version is the only true source.
+        string instalada = Actualizaciones.VersionActual();
+        Verificar(instalada != "0.0.0" && Actualizaciones.MasNueva("9.0.0", instalada),
+            "la versión instalada se lee del ensamblado (" + instalada + ")");
         Console.WriteLine("OK updates");
     }
 

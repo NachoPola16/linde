@@ -60,7 +60,7 @@ Click **Ajustes…** in the panel or in the tray menu. The first four are on by 
 
 ## Updates
 
-Linde checks GitHub once a day, a few seconds after it starts, and now and then when you choose **Buscar actualizaciones…** in the tray menu. When a newer version is published it asks first; **Actualizar** downloads the installer, checks it against the SHA-256 and size that the release announces, runs it silently and starts Linde again. If you choose **Más tarde**, nothing else happens until the next check.
+Linde checks GitHub once a day, a few seconds after it starts, and now and then when you choose **Buscar actualizaciones…** in the tray menu. When a newer version is published a small card appears in the bottom right corner of the screen; **Actualizar** downloads the installer, checks it against the SHA-256 and size that the release announces, runs it silently and starts Linde again. If you choose **Más tarde**, nothing else happens until the next check.
 
 The check is silent when there is nothing new or when it cannot reach GitHub, and the app keeps working offline as usual. A copy installed with the setup updates itself; a portable folder has nothing to install over, so it opens the release page instead, and you replace the folder by hand.
 

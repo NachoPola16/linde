@@ -15,6 +15,6 @@ $fuentes = 'Linde.cs','Escritorios.cs','Reglas.cs','Rutas.cs','Disposicion.cs','
 & $csc /nologo /target:winexe /platform:x64 "/win32icon:$PSScriptRoot\linde.ico" "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll $fuentes
 if ($LASTEXITCODE -ne 0) { throw "Error al compilar el residente ($LASTEXITCODE)" }
 $atajo = Join-Path $salidaCliente 'linde-pin.exe'
-& $csc /nologo /target:winexe "/out:$atajo" (Join-Path $cliente 'linde-pin.cs')
+& $csc /nologo /target:winexe "/win32icon:$PSScriptRoot\linde.ico" "/out:$atajo" (Join-Path $cliente 'linde-pin.cs')
 if ($LASTEXITCODE -ne 0) { throw "Error al compilar el cliente ($LASTEXITCODE)" }
 Get-Item $exe,$atajo | Select-Object Name, Length, LastWriteTime

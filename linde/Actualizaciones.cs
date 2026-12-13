@@ -43,8 +43,16 @@ static class Actualizaciones {
     public static Action<string> Lanzar = LanzarInstalador;
     public static Action<string> Navegador = delegate(string url) { Process.Start(url); };
 
+    // The file version is what the build script sets; AssemblyVersion is left at 0.0.0.0.
     public static string VersionActual() {
         var ensamblado = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        try {
+            foreach (object atributo in ensamblado.GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false)) {
+                int[] partes = Partes(((AssemblyFileVersionAttribute)atributo).Version);
+                if (partes == null) continue;
+                return partes[0] + "." + partes[1] + "." + (partes.Length > 2 ? partes[2] : 0);
+            }
+        } catch (Exception) { }
         var v = ensamblado.GetName().Version;
         return v.Major + "." + v.Minor + "." + v.Build;
     }

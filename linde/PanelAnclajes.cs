@@ -555,14 +555,15 @@ sealed class PanelAnclajes : VentanaLinde {
         }
     }
 
-    // A newer version was published: one question, and the update runs on its own.
+    // A newer version was published: one small card at the bottom right, out of the way.
     public static bool PreguntarActualizacion(string version, string actual) {
         using (var fuente = new Font("Segoe UI", 10))
         using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
         using (var dialogo = new VentanaLinde {
-            Text = "Actualizar Linde", StartPosition = FormStartPosition.CenterScreen,
-            ClientSize = new Size(520, 240), MinimumSize = new Size(420, 210), ShowInTaskbar = true,
-            AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
+            Text = "Actualizar Linde", StartPosition = FormStartPosition.Manual,
+            ClientSize = new Size(348, 120), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MaximizeBox = false, MinimizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
+            ShowInTaskbar = false, TopMost = true, AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
         }) {
             var aceptar = new BotonTema { AutoSize = true, Text = "&Actualizar", Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
             aceptar.DialogResult = DialogResult.OK;
@@ -571,24 +572,40 @@ sealed class PanelAnclajes : VentanaLinde {
             dialogo.AcceptButton = aceptar;
             dialogo.CancelButton = luego;
             var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
-            acciones.Controls.Add(luego);
+                FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 9, 0, 0) };
             acciones.Controls.Add(aceptar);
-            var contenido = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16) };
-            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            contenido.Controls.Add(new Label {
-                Text = "Hay una versión nueva de Linde: la " + version + ".", AutoSize = true,
-                Font = subtitulo, Margin = new Padding(3, 2, 3, 9)
-            }, 0, 0);
-            contenido.Controls.Add(new Label {
-                Text = "Tienes la " + actual + ". Se descargará el instalador, se comprobará antes de ejecutarlo y se " +
-                    "instalará. Linde se cerrará y volverá a abrirse al terminar.",
-                AutoSize = true, Dock = DockStyle.Top, Tag = "secundario", Margin = new Padding(3, 0, 3, 3)
-            }, 0, 1);
+            acciones.Controls.Add(luego);
+            var titulo = new Label {
+                Text = "Linde " + version + " ya está disponible", AutoSize = true, Dock = DockStyle.Fill,
+                Font = subtitulo, Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(300, 0)
+            };
+            var detalle = new Label {
+                Text = "Tienes la " + actual + ". Se descargará, se instalará y Linde volverá a abrirse.",
+                AutoSize = true, Dock = DockStyle.Fill, Tag = "secundario", Margin = new Padding(0),
+                MaximumSize = new Size(300, 0)
+            };
+            var contenido = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
+                Padding = new Padding(14), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            contenido.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int i = 0; i < 3; i++) contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            contenido.Controls.Add(titulo, 0, 0);
+            contenido.Controls.Add(detalle, 0, 1);
             contenido.Controls.Add(acciones, 0, 2);
             dialogo.Controls.Add(contenido);
+            // The text must wrap to the width the window ends up with at this DPI, never be cut.
+            EventHandler ajustar = delegate {
+                int ancho = dialogo.ClientSize.Width - contenido.Padding.Horizontal;
+                if (ancho <= 0) return;
+                titulo.MaximumSize = new Size(ancho, 0);
+                detalle.MaximumSize = new Size(ancho, 0);
+            };
+            dialogo.Load += ajustar;
+            dialogo.Shown += delegate {
+                ajustar(dialogo, EventArgs.Empty);
+                Rectangle pantalla = Screen.PrimaryScreen.WorkingArea;
+                int margen = (int)Math.Round(16 * (double)dialogo.ClientSize.Width / 348);
+                dialogo.Location = new Point(pantalla.Right - dialogo.Width - margen, pantalla.Bottom - dialogo.Height - margen);
+            };
             TemaLinde.Pintar(dialogo);
             dialogo.ActiveControl = aceptar;
             return dialogo.ShowDialog() == DialogResult.OK;
