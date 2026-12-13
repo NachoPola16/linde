@@ -1,9 +1,17 @@
 ﻿# Compile the production rule manager and exercise it with disposable windows and settings.
 # Stop other layout managers (PersistentWindows, FancyZones, DisplayFusion) first: they move the
 # test windows back to their own remembered places and the position checks fail at random.
+# Linde's own resident does the same, so it is stopped for the run and started again afterwards.
 param([switch]$Escritorios)
 $ErrorActionPreference = 'Stop'
 $pruebasDir = Join-Path ([IO.Path]::GetTempPath()) ('linde-pruebas-' + [Guid]::NewGuid().ToString('N'))
+$residente = Get-Process linde -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -notlike '*linde-pruebas-*' } | Select-Object -First 1
+$rutaResidente = if ($residente) { $residente.Path } else { $null }
+if ($rutaResidente) {
+    Write-Host "Parando el residente de Linde durante las pruebas."
+    $residente | Stop-Process -Force
+    Start-Sleep -Milliseconds 700
+}
 New-Item -ItemType Directory -Path $pruebasDir | Out-Null
 try {
     $codigo = Join-Path $pruebasDir 'Pruebas.cs'
@@ -698,4 +706,5 @@ static class Pruebas {
 } finally {
     Get-ChildItem -LiteralPath $pruebasDir -File | Remove-Item
     Remove-Item -LiteralPath $pruebasDir
+    if ($rutaResidente) { Start-Process -FilePath $rutaResidente -ArgumentList '--bandeja' }
 }

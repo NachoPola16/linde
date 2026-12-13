@@ -559,8 +559,9 @@ sealed class PanelAnclajes : VentanaLinde {
     public static bool PreguntarActualizacion(string version, string actual) {
         using (var fuente = new Font("Segoe UI", 10))
         using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
+        using (var marca = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
         using (var dialogo = new VentanaLinde {
-            Text = "Actualizar Linde", StartPosition = FormStartPosition.Manual,
+            Text = "Actualizar Linde", StartPosition = FormStartPosition.Manual, Icon = marca ?? SystemIcons.Application,
             ClientSize = new Size(348, 120), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             MaximizeBox = false, MinimizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
             ShowInTaskbar = false, TopMost = true, AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
