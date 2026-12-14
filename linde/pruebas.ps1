@@ -28,6 +28,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using System.Xml;
 
 static class Pruebas {
     sealed class VentanaPrueba : Form {
@@ -102,6 +103,178 @@ static class Pruebas {
 
     static void CicloHasta(GestorReglas gestor, Func<bool> condicion, string detalle) {
         Hasta(delegate { gestor.Ciclo(); return condicion(); }, detalle);
+    }
+
+    static string Esc(string texto) { return System.Security.SecurityElement.Escape(texto ?? ""); }
+
+    static void EscribirAnclaje(string ruta, string aplicacion, string clase, string nombre, string id, string escritorios) {
+        string xml = "<anclajes version=\"1\"><regla aplicacion=\"" + Esc(aplicacion) + "\" clase=\"" + Esc(clase) +
+            "\" nombre=\"" + Esc(nombre) + "\" id=\"" + Esc(id) + "\">" + escritorios + "</regla></anclajes>";
+        File.WriteAllText(ruta, xml, new UTF8Encoding(false));
+    }
+
+    static string Escritorio(string guid, string nombre, int indice) {
+        string atributos = (nombre == null ? "" : " nombre=\"" + Esc(nombre) + "\"") +
+            (indice <= 0 ? "" : " indice=\"" + indice + "\"");
+        return "<escritorio" + atributos + ">" + guid + "</escritorio>";
+    }
+
+    // La disposición se guarda para todas las ventanas: aquí solo interesa la ventana de la prueba.
+    static void SoloDisposicion(string archivo, string titulo) {
+        var doc = new XmlDocument();
+        doc.Load(archivo);
+        foreach (XmlElement grupo in doc.DocumentElement.SelectNodes("monitores")) {
+            var borrar = new List<XmlNode>();
+            foreach (XmlElement nodo in grupo.SelectNodes("ventana"))
+                if (nodo.GetAttribute("titulo") != titulo) borrar.Add(nodo);
+            foreach (var nodo in borrar) grupo.RemoveChild(nodo);
+        }
+        doc.Save(archivo);
+    }
+
+    // Windows 11 26H2 conserva el nombre y cambia el GUID de cada escritorio al reiniciar.
+    static void EscritoriosPorNombre() {
+        var nuevo = Guid.NewGuid();
+        var proyectos = Guid.NewGuid();
+        var tercero = Guid.NewGuid();
+        var lista = new List<KeyValuePair<Guid, string>> {
+            new KeyValuePair<Guid, string>(nuevo, "Personal"),
+            new KeyValuePair<Guid, string>(proyectos, "Proyectos"),
+            new KeyValuePair<Guid, string>(tercero, "Personal")
+        };
+        Verificar(Escritorios.ResolverEn(lista, "personal", 1) == nuevo, "mismo nombre con GUID nuevo");
+        Verificar(Escritorios.ResolverEn(lista, "Personal", 3) == tercero, "varios con el mismo nombre: manda la posición");
+        Verificar(Escritorios.ResolverEn(lista, "NoExiste", 2) == proyectos, "nombre nuevo: se resuelve por posición");
+        Verificar(Escritorios.ResolverEn(lista, "", 3) == tercero, "sin nombre: se resuelve por posición");
+        Verificar(Escritorios.ResolverEn(lista, "NoExiste", 9) == Guid.Empty, "ni nombre ni posición válida");
+        Verificar(Escritorios.ResolverEn(new List<KeyValuePair<Guid, string>>(), "Personal", 1) == Guid.Empty, "lista vacía");
+        Console.WriteLine("OK escritorios por nombre e índice");
+    }
+
+    static void NormalizacionFantasma() {
+        var actual = Guid.NewGuid();
+        var muerto = Guid.NewGuid();
+        var lista = new List<KeyValuePair<Guid, string>> { new KeyValuePair<Guid, string>(actual, "Personal") };
+        Verificar(Escritorios.NormalizarEn(lista, muerto, actual) == actual, "un GUID fantasma se sustituye por el actual");
+        Verificar(Escritorios.NormalizarEn(lista, actual, muerto) == actual, "un GUID válido se conserva");
+        Verificar(Escritorios.NormalizarEn(new List<KeyValuePair<Guid, string>>(), muerto, actual) == muerto,
+            "sin lista COM se conserva lo que devuelve la API");
+        Console.WriteLine("OK normalización de GUID fantasma");
+    }
+
+    static void GuardaAutoguardado() {
+        var arranque = new DateTime(2026, 1, 1, 10, 0, 0);
+        Verificar(!Principal.PuedeAutoguardar(true, arranque, arranque.AddMinutes(9), 0), "antes de 10 minutos no guarda");
+        Verificar(!Principal.PuedeAutoguardar(true, arranque, arranque.AddMinutes(10), 1), "con colocaciones en curso no guarda");
+        Verificar(!Principal.PuedeAutoguardar(false, arranque, arranque.AddMinutes(30), 0), "con colocar desactivado no guarda");
+        Verificar(Principal.PuedeAutoguardar(true, arranque, arranque.AddMinutes(10), 0), "a los 10 minutos y sin colocaciones guarda");
+        Console.WriteLine("OK guardas del autoguardado");
+    }
+
+    static void AnclajesMigram(Escritorios escritorios, string ruta) {
+        var actual = escritorios.Actual();
+        string nombreActual = escritorios.Nombre(actual);
+        int indiceActual = escritorios.Indice(actual);
+        Verificar(actual != Guid.Empty && nombreActual.Length > 0 && indiceActual > 0,
+            "hay un escritorio actual con nombre y posición");
+        var nativas = new AnclajesPrueba();
+        using (var ventana = new ProcesoVentana("AnclajeMigram")) {
+            nativas.Estado.Add(ventana.Handle, false);
+            var gestor = new GestorReglas(escritorios, nativas.Consultar, nativas.Cambiar, ruta);
+            Verificar(gestor.Alternar(ventana.Handle, false) == 0, "anclaje de prueba");
+            var regla = gestor.Reglas[0];
+            var muerto = Guid.NewGuid();
+
+            // 1) Anclaje antiguo solo-GUID que ya no existe: se conserva para que la UI avise.
+            EscribirAnclaje(ruta, regla.Aplicacion, regla.Clase, regla.Nombre, regla.Id,
+                Escritorio(muerto.ToString("D"), null, 0));
+            gestor = new GestorReglas(escritorios, nativas.Consultar, nativas.Cambiar, ruta);
+            Verificar(gestor.Reglas.Count == 1 && gestor.Reglas[0].Escritorios.Count == 1 &&
+                gestor.Reglas[0].Escritorios[0] == muerto, "el GUID muerto se conserva");
+            CicloHasta(gestor, delegate { return gestor.Activas.Contains(ventana.Handle); }, "se vuelve a asociar la ventana");
+            Verificar(gestor.Reglas[0].Estado == "Elige un escritorio disponible",
+                "la UI avisa de que no hay un escritorio disponible");
+
+            // 2) Mismo GUID muerto con el nombre actual: se resuelve al GUID nuevo y se guarda migrado.
+            EscribirAnclaje(ruta, regla.Aplicacion, regla.Clase, regla.Nombre, regla.Id,
+                Escritorio(muerto.ToString("D"), nombreActual, indiceActual));
+            gestor = new GestorReglas(escritorios, nativas.Consultar, nativas.Cambiar, ruta);
+            Verificar(gestor.Reglas[0].Escritorios.Count == 1 && gestor.Reglas[0].Escritorios[0] == actual,
+                "el anclaje se resuelve por nombre al GUID actual");
+            gestor.Renombrar(gestor.Reglas[0], "Migrado");
+            string guardado = File.ReadAllText(ruta);
+            Verificar(guardado.Contains("nombre=\"" + Esc(nombreActual) + "\"") &&
+                guardado.Contains("indice=\"" + indiceActual + "\""), "el guardado escribe nombre e índice");
+            Verificar(!guardado.Contains(muerto.ToString("D")), "el GUID muerto no se vuelve a guardar");
+            CicloHasta(gestor, delegate { return gestor.Reglas[0].Estado == "Anclada"; },
+                "la ventana vuelve a quedar anclada en su escritorio actual");
+            nativas.Estado.Remove(ventana.Handle);
+        }
+        Console.WriteLine("OK migración de anclajes por nombre");
+    }
+
+    static void DisposicionMigrada(Escritorios escritorios, string ruta) {
+        var actual = escritorios.Actual();
+        string nombreActual = escritorios.Nombre(actual);
+        int indiceActual = escritorios.Indice(actual);
+        var muerto = Guid.NewGuid();
+        Verificar(actual != Guid.Empty && nombreActual.Length > 0, "hay un escritorio actual con nombre");
+        using (var ventana = new ProcesoVentana("DisposicionMigrada")) {
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 180, 190, 400, 250, 0x14);
+            Thread.Sleep(120);
+            var reales = Pantallas.Leer();
+            string firma = Pantallas.Firma(reales);
+
+            // a) Disposición antigua: solo el GUID, que ya no existe.
+            var vieja = new Disposicion();
+            vieja.FuentePantallas = delegate { return reales; };
+            vieja.HayLista = delegate { return true; };
+            vieja.EscritorioDe = delegate { return muerto; };
+            string archivoViejo = Path.ChangeExtension(ruta, ".vieja.xml");
+            if (File.Exists(archivoViejo)) File.Delete(archivoViejo);
+            vieja.Guardar(archivoViejo, firma);
+            SoloDisposicion(archivoViejo, "DisposicionMigrada");
+            string textoViejo = File.ReadAllText(archivoViejo);
+            Verificar(textoViejo.Contains("escritorio=\"" + muerto.ToString("D") + "\"") &&
+                !textoViejo.Contains("nombre=\"") && !textoViejo.Contains("indice=\""),
+                "la disposición antigua solo lleva el GUID");
+            var devueltas = new List<Guid>();
+            vieja.MoverAEscritorio = delegate(IntPtr h, Guid id) { devueltas.Add(id); return true; };
+            Verificar(vieja.RestaurarGuardada(archivoViejo, firma) >= 0 && devueltas.Count == 0,
+                "un GUID muerto sin nombre ni posición no mueve y no falla");
+            File.Delete(archivoViejo);
+
+            // b) Disposición nueva: GUID viejo, pero con nombre y posición que sí existen.
+            var nueva = new Disposicion();
+            nueva.FuentePantallas = delegate { return reales; };
+            nueva.EscritorioDe = delegate { return muerto; };
+            nueva.NombreDe = delegate(Guid id) { return nombreActual; };
+            nueva.IndiceDe = delegate(Guid id) { return indiceActual; };
+            string archivoNuevo = Path.ChangeExtension(ruta, ".nueva.xml");
+            if (File.Exists(archivoNuevo)) File.Delete(archivoNuevo);
+            nueva.Guardar(archivoNuevo, firma);
+            SoloDisposicion(archivoNuevo, "DisposicionMigrada");
+            string textoNuevo = File.ReadAllText(archivoNuevo);
+            Verificar(textoNuevo.Contains("nombre=\"" + Esc(nombreActual) + "\"") &&
+                textoNuevo.Contains("indice=\"" + indiceActual + "\""), "la disposición nueva recuerda nombre e índice");
+
+            var leida = new Disposicion();
+            leida.FuentePantallas = delegate { return reales; };
+            leida.HayLista = delegate { return true; };
+            leida.EscritorioDe = delegate { return Guid.Empty; };
+            leida.NombreDe = delegate(Guid id) { return id == actual ? nombreActual : ""; };
+            leida.IndiceDe = delegate(Guid id) { return id == actual ? indiceActual : 0; };
+            leida.ResolverEscritorio = delegate(string nombre, int indice) {
+                return string.Equals(nombre, nombreActual, StringComparison.OrdinalIgnoreCase) ? actual : Guid.Empty;
+            };
+            var recibidas = new List<Guid>();
+            leida.MoverAEscritorio = delegate(IntPtr h, Guid id) { recibidas.Add(id); return true; };
+            Verificar(leida.RestaurarGuardada(archivoNuevo, firma) >= 0, "la disposición nueva se lee sin fallar");
+            Verificar(recibidas.Count > 0 && recibidas.TrueForAll(id => id == actual),
+                "MoverAEscritorio recibe el GUID actual, no el viejo");
+            File.Delete(archivoNuevo);
+        }
+        Console.WriteLine("OK disposición antigua y nueva con escritorios renombrados");
     }
 
     static void PersistenciaYAmbiguedad(Escritorios escritorios, string ruta) {
@@ -676,6 +849,11 @@ static class Pruebas {
                 AnclarDesdeSelector(escritorios, Path.Combine(args[0], "selector.xml"));
                 AjustesPersistentes(Path.Combine(args[0], "ajustes.xml"));
                 InicioConWindows(args[0]);
+                EscritoriosPorNombre();
+                NormalizacionFantasma();
+                GuardaAutoguardado();
+                AnclajesMigram(escritorios, Path.Combine(args[0], "migracion.xml"));
+                DisposicionMigrada(escritorios, Path.Combine(args[0], "disposicion-migrada.xml"));
                 PosicionesDeVentanas(Path.Combine(args[0], "disposicion.xml"));
                 ComprobarActualizaciones();
                 var gestor = new GestorReglas(escritorios, h => false, (h, valor) => true, Path.Combine(args[0], "panel.xml"));

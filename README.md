@@ -37,13 +37,13 @@ A pin belongs to the window, not to its title: it stays on that window while it 
 
 The list shows each window's current title. Press **F2**, double-click or click **Renombrar…** to give a pin a name of your own; leave the name empty to go back to the title.
 
-Desktop selections survive renaming and reordering of desktops. If you delete all desktops assigned to a rule, choose a new destination in the panel. Selecting **Todos los escritorios** uses Windows' native per-window pin. The app also imports existing native per-window pins.
+Desktop selections survive renaming and reordering of desktops. A rule stores the desktop's name and its position, and uses the old identifier only as a cache while that desktop still exists. If you rename a desktop, the rule follows it; if you rename and reorder desktops while Linde is closed, select the destination again. If you delete all desktops assigned to a rule, choose a new destination in the panel. Selecting **Todos los escritorios** uses Windows' native per-window pin. The app also imports existing native per-window pins.
 
 Rules survive a restart and are reapplied when the matching window appears. Enable startup at sign-in to make this automatic. Window positions and the order of overlapping windows are kept in memory for the current session, one set per group of connected monitors, recognised by model and resolution rather than by where Windows places them.
 
-To keep a layout across restarts, use **Guardar disposición de ventanas** in the tray menu, and **Restaurar disposición guardada** to put the open windows back. It matches each window by program, window class and title, and leaves the ambiguous ones where they are. The saved layout also remembers which virtual desktop each window was on.
+Linde saves the layout automatically while **Colocar las ventanas al abrirse donde estaban** is on: ten minutes after it starts, then every five minutes, and when you sign out. You can still use **Guardar disposición de ventanas** in the tray menu at any time, and **Restaurar disposición guardada** to put the open windows back. A layout matches each window by program, window class and title, and leaves the ambiguous ones where they are. It remembers each window's virtual desktop by name and position, so it survives the new desktop identifiers that Windows assigns after a restart.
 
-With **Colocar las ventanas al abrirse donde estaban** on, a window that an app opens again goes back to its saved place and desktop by itself: it runs the same match, and when several saved places fit, it asks once. Pinned windows keep their pinned desktops.
+With **Colocar las ventanas al abrirse donde estaban** on, a window that an app opens again goes back to its saved place and desktop by itself. Linde tries shortly after sign-in and again a minute later, and when several saved places fit it asks once. Pinned windows keep their pinned desktops. If a saved desktop no longer exists, the window stays where Windows opened it and the log records why. A new desktop starts empty: add it to a pin if you want a pinned window to follow you there.
 
 ## Settings
 
@@ -54,13 +54,13 @@ Click **Ajustes…** in the panel or in the tray menu. The first four are on by 
 | **Activar Win + Alt + A** | The shortcut does nothing, including an external mapping to `linde-pin.exe`. You can still pin from the panel. |
 | **Recordar el orden de las ventanas por escritorio** | Linde leaves the front-to-back order to Windows when you switch desktops. |
 | **Recuperar la posición al reconectar pantallas** | Linde does not move windows after a display or unlock event. |
-| **Colocar las ventanas al abrirse donde estaban** | A window opens wherever its app puts it, and only the manual **Restaurar disposición guardada** moves it. |
+| **Colocar las ventanas al abrirse donde estaban** | Linde does not save layouts automatically or move windows as they open; only the manual **Guardar** and **Restaurar disposición de ventanas** actions do. |
 | **Recuperar también las ventanas sin anclar** (off by default) | Linde only recovers pinned windows. Turn it on to recover every window, and then use it instead of other layout managers. |
 | **Iniciar Linde al entrar en Windows** | Linde does not start by itself. It is kept in your user's `Run` key (Task Manager > Startup shows it), and the installer's Startup shortcut counts as on. Turning it off removes both. |
 
 ## Updates
 
-Linde checks GitHub once a day, a few seconds after it starts, and now and then when you choose **Buscar actualizaciones…** in the tray menu. When a newer version is published a small card appears in the bottom right corner of the screen; **Actualizar** downloads the installer, checks it against the SHA-256 and size that the release announces, runs it silently and starts Linde again. If you choose **Más tarde**, nothing else happens until the next check.
+Linde checks GitHub once a day, a few seconds after it starts, and now and then when you choose **Buscar actualizaciones…** in the tray menu or **Buscar actualización** at the bottom of **Ajustes**. The settings button answers in its own footer without closing the dialog. When a newer version is published a small card appears in the bottom right corner of the screen; **Actualizar** downloads the installer, checks it against the SHA-256 and size that the release announces, runs it silently and starts Linde again. If you choose **Más tarde**, nothing else happens until the next check.
 
 The check is silent when there is nothing new or when it cannot reach GitHub, and the app keeps working offline as usual. A check you start yourself from the tray always answers, even when there is nothing to install or GitHub cannot be reached. A copy installed with the setup updates itself; a portable folder has nothing to install over, so it opens the release page instead, and you replace the folder by hand.
 
@@ -88,7 +88,7 @@ Start with the defaults. Try a display sleep/wake cycle with one pinned window a
 | Installed | `%LOCALAPPDATA%\linde\anclajes.xml` | `%TEMP%\linde.log` |
 | Portable | `data\anclajes.xml` beside the resident executable | `data\linde.log` beside the resident executable |
 
-Settings are saved as `ajustes.xml` and the saved layout as `disposicion.xml`, next to the rules. The date of the last update check is kept in `actualizaciones.txt` and a downloaded installer lives in the system temporary folder until it runs. The app works locally. Rules contain window titles, executable paths or app identifiers, and desktop identifiers. The diagnostic log can contain window titles and monitor coordinates. Review excerpts before sharing them. After using the portable edition, its data folder travels with your copy. To transfer your rules between editions, exit the resident, back up the destination file, then copy `anclajes.xml` to the destination rules folder.
+Settings are saved as `ajustes.xml` and the saved layout as `disposicion.xml`, next to the rules. The layout is backed up as `disposicion.anterior.xml` before each automatic save, and its desktop entries carry both name and position so they can be resolved after a restart. The date of the last update check is kept in `actualizaciones.txt` and a downloaded installer lives in the system temporary folder until it runs. The app works locally. Rules contain window titles, executable paths or app identifiers, and desktop identifiers. The diagnostic log can contain window titles and monitor coordinates. Review excerpts before sharing them. After using the portable edition, its data folder travels with your copy. To transfer your rules between editions, exit the resident, back up the destination file, then copy `anclajes.xml` to the destination rules folder.
 
 ## Build and test
 

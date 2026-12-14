@@ -58,6 +58,8 @@ sealed class Escritorios : IDisposable {
     readonly WinEvent eventoFoco;
     readonly IntPtr hook;
     readonly Dictionary<Guid, List<IntPtr>> orden = new Dictionary<Guid, List<IntPtr>>();
+    List<KeyValuePair<Guid, string>> ordenados;
+    DateTime leerLista;
     Guid enPantalla, actualCache;
     bool segundaPasada;
     DateTime leerActual, restaurarDesde, reintentarCom, proximaCaptura;
@@ -115,6 +117,8 @@ sealed class Escritorios : IDisposable {
         vistas = null;
         reintentarCom = leerActual = DateTime.MinValue;
         actualCache = Guid.Empty;
+        ordenados = null;
+        leerLista = DateTime.MinValue;
     }
 
     public Guid Actual() {
@@ -130,9 +134,13 @@ sealed class Escritorios : IDisposable {
         finally { Liberar(desktop); }
     }
 
-    public Dictionary<Guid, string> Lista() {
-        var lista = new Dictionary<Guid, string>();
-        if (!Conectar()) return lista;
+    // Los escritorios en el orden de Windows (posicion 1-based), cada uno con su nombre actual.
+    // La lista se guarda unos milisegundos: guardar una disposicion pregunta por cada ventana.
+    public List<KeyValuePair<Guid, string>> Ordenados() {
+        if (ordenados != null && DateTime.UtcNow < leerLista) return ordenados;
+        leerLista = DateTime.UtcNow.AddMilliseconds(200);
+        var lista = new List<KeyValuePair<Guid, string>>();
+        if (!Conectar()) { ordenados = lista; return lista; }
         IDesktopArray array = null;
         try {
             interno.GetDesktops(out array);
@@ -145,15 +153,69 @@ sealed class Escritorios : IDisposable {
                 try {
                     var desktop = (IDesktop)objeto;
                     var nombre = desktop.GetName();
-                    lista.Add(desktop.GetId(), string.IsNullOrWhiteSpace(nombre) ? "Escritorio " + (i + 1) : nombre);
+                    lista.Add(new KeyValuePair<Guid, string>(desktop.GetId(),
+                        string.IsNullOrWhiteSpace(nombre) ? "Escritorio " + (i + 1) : nombre));
                 } finally { Liberar(objeto); }
             }
             foreach (var id in new List<Guid>(orden.Keys)) {
-                if (!lista.ContainsKey(id)) orden.Remove(id);
+                if (!Contiene(lista, id)) orden.Remove(id);
             }
-        } catch (Exception ex) { lista.Clear(); Fallo(ex); }
+            ordenados = lista;
+        } catch (Exception ex) { lista.Clear(); ordenados = lista; Fallo(ex); }
         finally { Liberar(array); }
+        return ordenados;
+    }
+
+    public Dictionary<Guid, string> Lista() {
+        var lista = new Dictionary<Guid, string>();
+        foreach (var par in Ordenados()) lista[par.Key] = par.Value;
         return lista;
+    }
+
+    static bool Contiene(List<KeyValuePair<Guid, string>> lista, Guid id) {
+        foreach (var par in lista) if (par.Key == id) return true;
+        return false;
+    }
+
+    // Windows 11 26H2 conserva los nombres de los escritorios pero reparte GUID nuevos en cada arranque:
+    // el nombre y la posicion son la identidad estable y el GUID solo una cache de esta sesion.
+    // Si hay varios escritorios con el mismo nombre se prefiere el que ocupa la posicion indicada.
+    public static Guid ResolverEn(List<KeyValuePair<Guid, string>> lista, string nombre, int indice) {
+        if (lista == null || lista.Count == 0) return Guid.Empty;
+        if (!string.IsNullOrEmpty(nombre)) {
+            var mismos = new List<Guid>();
+            foreach (var par in lista)
+                if (string.Equals(par.Value, nombre, StringComparison.OrdinalIgnoreCase)) mismos.Add(par.Key);
+            if (mismos.Count > 0) {
+                if (indice >= 1 && indice <= lista.Count &&
+                    string.Equals(lista[indice - 1].Value, nombre, StringComparison.OrdinalIgnoreCase))
+                    return lista[indice - 1].Key;
+                return mismos[0];
+            }
+        }
+        if (indice >= 1 && indice <= lista.Count) return lista[indice - 1].Key;
+        return Guid.Empty;
+    }
+
+    public Guid Resolver(string nombre, int indice) { return ResolverEn(Ordenados(), nombre, indice); }
+
+    public string Nombre(Guid id) {
+        foreach (var par in Ordenados()) if (par.Key == id) return par.Value;
+        return "";
+    }
+
+    // Posicion 1-based; 0 si el escritorio no existe en esta sesion.
+    public int Indice(Guid id) {
+        var lista = Ordenados();
+        for (int i = 0; i < lista.Count; i++) if (lista[i].Key == id) return i + 1;
+        return 0;
+    }
+
+    // Un GUID que ya no esta en la lista viene de un arranque anterior: se sustituye por el actual
+    // para no guardar GUID fantasma. Sin lista COM se conserva lo que diga la API.
+    public static Guid NormalizarEn(List<KeyValuePair<Guid, string>> lista, Guid id, Guid actual) {
+        if (lista == null || lista.Count == 0) return id;
+        return Contiene(lista, id) ? id : actual;
     }
 
     public bool EnActual(IntPtr hwnd) {
@@ -173,8 +235,13 @@ sealed class Escritorios : IDisposable {
             Guid desktop;
             int hr = publico.GetWindowDesktopId(hwnd, out desktop);
             if (ConexionPerdida(hr)) Marshal.ThrowExceptionForHR(hr);
-            return hr == 0 ? desktop : Guid.Empty;
-        } catch (COMException ex) { Fallo(ex); return Guid.Empty; }
+            if (hr != 0) return Guid.Empty;
+            // Tras reiniciar, la ventana puede conservar el GUID de un escritorio que ya no existe.
+            return NormalizarEn(Ordenados(), desktop, Actual());
+        } catch (COMException ex) {
+            Fallo(ex);
+            try { return Actual(); } catch (Exception) { return Guid.Empty; }
+        }
     }
 
     static bool ConexionPerdida(int hr) {

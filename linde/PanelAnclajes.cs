@@ -346,9 +346,11 @@ sealed class PanelAnclajes : VentanaLinde {
         }
         var nuevos = escritorios.Lista();
         if (anterior != seleccion) CargarEscritorios(nuevos);
-        else if (nuevos.Count > 0 && !MismosEscritorios(nuevos))
+        else if (nuevos.Count > 0 && !MismosEscritorios(nuevos)) {
+            // GUID nuevos u otro orden tras un reinicio: los anclajes se resuelven por nombre y posición.
+            gestor.RevisarEscritorios();
             MostrarEscritorios(nuevos, todos.Checked, Marcados());
-        else {
+        } else {
             listaDisponible = nuevos.Count > 0;
             ActualizarControles();
         }

@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -65,6 +65,7 @@ static class Nat {
 class Principal : Form {
     const string TituloOculta = "LindeOculta";
     const uint WM_HOTKEY = 0x312, WM_DISPLAYCHANGE = 0x7E, WM_POWERBROADCAST = 0x218, WM_WTSSESSION_CHANGE = 0x2B1, WM_APP = 0x8000;
+    const uint WM_QUERYENDSESSION = 0x0011;
     const int IdAtajo = 1;
     const uint ModAlt = 1, ModWin = 8, ModSinRepetir = 0x4000;
     static readonly uint MsgAbrirPanel = Nat.RegisterWindowMessage("Linde.AbrirPanel.v1");
@@ -75,6 +76,7 @@ class Principal : Form {
     readonly uint msgTaskbarCreated = Nat.RegisterWindowMessage("TaskbarCreated");
     readonly Disposicion disposicion = new Disposicion();
     readonly System.Windows.Forms.Timer vigia = new System.Windows.Forms.Timer();
+    readonly System.Windows.Forms.Timer autoguardado = new System.Windows.Forms.Timer();
     AtajoEscritorios atajoEscritorios;
     Guid escritorioVisto;
     volatile bool hayLimitadas;     // read from the keyboard hook thread
@@ -111,6 +113,11 @@ class Principal : Form {
     readonly Nat.WinEventProc eventoMostrar;
     IntPtr hookMostrar;
     readonly DateTime inicio = DateTime.Now;
+    // Dos pasadas sin preguntar nada: las apps que ya estaban abiertas al arrancar y las que abren tarde.
+    readonly DateTime[] colocacionesArranque = new DateTime[2];
+    int arranqueSiguiente;
+    int colocacionesEnVuelo;
+    bool guardadoAlSalir;
     int pasadaSiguiente = -1; DateTime eventoEn = DateTime.MinValue; string motivo = "";
     static readonly string LogPath = Rutas.Log;
 
@@ -131,6 +138,10 @@ class Principal : Form {
         escritorios = new Escritorios();
         gestor = new GestorReglas(escritorios, ConsultarAnclaje, CambiarAnclaje);
         disposicion.EscritorioDe = escritorios.De;
+        disposicion.NombreDe = escritorios.Nombre;
+        disposicion.IndiceDe = escritorios.Indice;
+        disposicion.HayLista = delegate { return escritorios.Ordenados().Count > 0; };
+        disposicion.ResolverEscritorio = escritorios.Resolver;
         disposicion.MoverAEscritorio = escritorios.Mover;
         disposicion.MoverEscritorio = delegate(IntPtr ventana) { return gestor == null || !gestor.Activas.Contains(ventana); };
         ajustes = Ajustes.Cargar(Rutas.Ajustes);
@@ -140,6 +151,11 @@ class Principal : Form {
         bandeja.Actualizaciones(BuscarActualizaciones);
         AplicarAjustes();
         tick.Interval = 250; tick.Tick += delegate { Ciclo(); }; tick.Start();
+        autoguardado.Interval = 5 * 60 * 1000; autoguardado.Tick += delegate { AutoguardarPeriodico(); }; autoguardado.Start();
+        colocacionesArranque[0] = inicio.AddSeconds(15);
+        colocacionesArranque[1] = inicio.AddSeconds(60);
+        // El apagado tambien puede llegar como aviso de sesion, no solo como WM_QUERYENDSESSION.
+        try { Microsoft.Win32.SystemEvents.SessionEnding += AlCerrarSesion; } catch (Exception) { }
         // Reacts to a desktop change made with the mouse, Task View or a gesture without waiting for the next pass.
         vigia.Interval = 30; vigia.Tick += delegate { Vigilar(); }; vigia.Start();
         atajoEscritorios = new AtajoEscritorios(InterceptarCambio);
@@ -148,6 +164,7 @@ class Principal : Form {
         eventoMostrar = AlMostrar;
         hookMostrar = Nat.SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, eventoMostrar, 0, 0, 2);    // EVENT_OBJECT_SHOW
         Log("Arrancado. Monitores: " + Firma() + ". COM " + (pins != null ? "ok" : "NO disponible"));
+        RegistrarEscritorios();
         ComprobarActualizacionesAlArrancar();
     }
     void GuardarAjustes(Ajustes nuevos) {
@@ -178,6 +195,59 @@ class Principal : Form {
             atajoRegistrado = false;
         }
     }
+
+    // Qué escritorios hay ahora y con qué GUID: la línea permite comprobar en el siguiente arranque
+    // que Windows los ha renombrado o les ha dado identificadores nuevos.
+    void RegistrarEscritorios() {
+        try {
+            var lista = escritorios.Ordenados();
+            if (lista.Count == 0) { Log("Escritorios virtuales: la lista no está disponible."); return; }
+            var partes = new List<string>();
+            for (int i = 0; i < lista.Count; i++)
+                partes.Add((i + 1) + " " + lista[i].Value + " " + lista[i].Key.ToString("D"));
+            Log("Escritorios virtuales: " + string.Join("; ", partes.ToArray()));
+        } catch (Exception ex) { Log("No se pudieron leer los escritorios virtuales: " + ex.Message); }
+    }
+
+    int ColocacionesPendientes { get { return cola.Count + colocacionesEnVuelo; } }
+
+    // Decisión pura para poder probarla sin UI: solo con «colocar al abrir» activo, pasados diez
+    // minutos desde el arranque y sin colocaciones pendientes ni en curso.
+    internal static bool PuedeAutoguardar(bool colocar, DateTime inicio, DateTime ahora, int colocacionesPendientes) {
+        return colocar && colocacionesPendientes == 0 && (ahora - inicio).TotalMinutes >= 10;
+    }
+
+    void AutoguardarPeriodico() {
+        try {
+            // Con las pantallas cambiando o recolocando no se apunta: se guardarían posiciones a medias.
+            if (congelado || pasadaSiguiente >= 0) return;
+            if (!PuedeAutoguardar(ajustes != null && ajustes.Colocar, inicio, DateTime.Now, ColocacionesPendientes)) return;
+            Autoguardar();
+        } catch (Exception ex) { Log("No se pudo guardar la disposición automáticamente: " + ex.Message); }
+    }
+
+    void Autoguardar() {
+        // El autoguardado no debe ser la única versión de la disposición: si un arranque no pudo
+        // colocar alguna ventana, la copia anterior permite recuperar los escritorios buenos.
+        try {
+            if (File.Exists(Rutas.Disposicion)) {
+                string anterior = Path.ChangeExtension(Rutas.Disposicion, ".anterior.xml");
+                File.Copy(Rutas.Disposicion, anterior, true);
+            }
+        } catch (Exception ex) { Log("No se pudo conservar la disposición anterior: " + ex.Message); }
+        int total = disposicion.Guardar(Rutas.Disposicion, Firma());
+        Log("Disposición guardada automáticamente (" + total + " ventanas)");
+    }
+
+    void AutoguardarAlSalir() {
+        if (ajustes == null || !ajustes.Colocar) return;
+        if (guardadoAlSalir) return;
+        guardadoAlSalir = true;
+        try { Autoguardar(); }
+        catch (Exception ex) { Log("No se pudo guardar la disposición al cerrar la sesión: " + ex.Message); }
+    }
+
+    void AlCerrarSesion(object remitente, Microsoft.Win32.SessionEndingEventArgs e) { AutoguardarAlSalir(); }
     protected override void SetVisibleCore(bool v) { base.SetVisibleCore(false); }
 
     // Leaves a trace of who minimizes a followed window, to tell Windows from another layout manager.
@@ -222,6 +292,13 @@ class Principal : Form {
     }
 
     void IntentarColocar(Colocacion c) {
+        colocacionesEnVuelo++;
+        try {
+            IntentarColocarAhora(c);
+        } finally { colocacionesEnVuelo--; }
+    }
+
+    void IntentarColocarAhora(Colocacion c) {
         IntPtr h = c.H;
         if (!Nat.IsWindow(h)) return;
         string atender = Clave(h);
@@ -259,6 +336,46 @@ class Principal : Form {
             cola.Add(new Colocacion { H = h, Cuando = DateTime.Now.AddMilliseconds(2500), Intento = 1, Elegida = elegida });
         else
             atendidas.Add(atender);
+    }
+
+    // Dos pasadas sin interacción para las apps que ya estaban abiertas cuando Linde arrancó (el hook
+    // AlMostrar solo ve las que aparecen después). Se salta cualquier ventana ya atendida por el hook.
+    void ColocacionesDeArranque() {
+        if (arranqueSiguiente >= colocacionesArranque.Length || ajustes == null || !ajustes.Colocar) return;
+        if (congelado || pasadaSiguiente >= 0 || colocando) return;
+        if (DateTime.Now < colocacionesArranque[arranqueSiguiente]) return;
+        arranqueSiguiente++;
+        if (!File.Exists(Rutas.Disposicion)) return;
+        try { ColocarVentanasDeArranque(); }
+        catch (Exception ex) { Log("Error al colocar ventanas al arrancar: " + ex.Message); }
+    }
+
+    void ColocarVentanasDeArranque() {
+        string firma = Firma();
+        var ventanas = new List<IntPtr>();
+        uint propio = (uint)Process.GetCurrentProcess().Id;
+        Nat.EnumWindows(delegate(IntPtr h, IntPtr datos) {
+            uint pid;
+            Nat.GetWindowThreadProcessId(h, out pid);
+            if (pid != propio && Disposicion.Elegible(h)) ventanas.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        foreach (IntPtr h in ventanas) {
+            string clave = Clave(h);
+            if (atendidas.Contains(clave)) continue;
+            if (cola.Exists(delegate(Colocacion c) { return c.H == h; })) continue;
+            if (!Nat.IsWindow(h)) continue;
+            var candidatas = disposicion.Candidatas(Rutas.Disposicion, firma, h);
+            if (candidatas.Count == 0) continue;
+            if (candidatas.Count > 1) {
+                atendidas.Add(clave);
+                Log("Ventana ambigua al arrancar: se deja donde se abrió ('" + candidatas[0].Titulo + "')");
+                continue;
+            }
+            bool anclada = gestor.Activas.Contains(h);
+            disposicion.ColocarAlAbrir(h, candidatas[0], !anclada);
+            atendidas.Add(clave);
+        }
     }
 
     static string Clave(IntPtr h) {
@@ -317,6 +434,8 @@ class Principal : Form {
             if (atajoRegistrado && IsHandleCreated) Nat.UnregisterHotKey(Handle, IdAtajo);
             tick.Dispose();
             vigia.Dispose();
+            autoguardado.Dispose();
+            try { Microsoft.Win32.SystemEvents.SessionEnding -= AlCerrarSesion; } catch (Exception) { }
             if (hookMinimizar != IntPtr.Zero) Nat.UnhookWinEvent(hookMinimizar);
             if (hookMostrar != IntPtr.Zero) Nat.UnhookWinEvent(hookMostrar);
             if (atajoEscritorios != null) atajoEscritorios.Dispose();
@@ -365,6 +484,7 @@ class Principal : Form {
         try {
             gestor.Ciclo();
             hayLimitadas = gestor.HayLimitadas;
+            ColocacionesDeArranque();
             escritorios.Ciclo(gestor.Activas, congelado);
             // 1) secuencia de recolocacion tras un evento
             if (pasadaSiguiente >= 0) {
@@ -552,6 +672,7 @@ class Principal : Form {
                 return;
             }
             if (m.Msg == msgTaskbarCreated && msgTaskbarCreated != 0) { pins = null; views = null; if (escritorios != null) escritorios.Reiniciar(); Log("El Explorador se ha reiniciado (TaskbarCreated): se vuelve a pedir el COM"); }
+            else if (m.Msg == WM_QUERYENDSESSION) AutoguardarAlSalir();   // el resultado del mensaje no se toca
             else if (m.Msg == WM_DISPLAYCHANGE) Evento("cambio de monitores", true);
             else if (m.Msg == WM_WTSSESSION_CHANGE && m.WParam.ToInt32() == 8) Evento("sesion desbloqueada", true);
             else if (m.Msg == WM_POWERBROADCAST && m.WParam.ToInt64() == 0x8013) {

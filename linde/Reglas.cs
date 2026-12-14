@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,15 +10,39 @@ using System.Xml;
 sealed class Regla {
     public string Nombre { get; internal set; }
     public string Alias { get; internal set; }         // name chosen by the user, if any
-    public List<Guid> Escritorios { get; internal set; }
+    // Selección de escritorios, en el orden en que se eligieron. El GUID cambia al reiniciar Windows:
+    // cada destino guarda además el nombre y la posición que tenía para poder reconocerlo después.
+    public List<Guid> Escritorios {
+        get {
+            var ids = new List<Guid>(Destinos.Count);
+            foreach (var destino in Destinos) ids.Add(destino.Id);
+            return ids;
+        }
+        internal set {
+            Destinos.Clear();
+            if (value == null) return;
+            foreach (Guid id in value) Destinos.Add(new DestinoEscritorio { Id = id });
+        }
+    }
     public IntPtr Ventana { get; internal set; }
     public string Estado { get; internal set; }
+    internal sealed class DestinoEscritorio {
+        public Guid Id;
+        public string Nombre = "";      // desktop name when it was saved
+        public int Indice;              // 1-based position when it was saved (0 unknown)
+    }
+    internal readonly List<DestinoEscritorio> Destinos = new List<DestinoEscritorio>();
     internal string Aplicacion, Clase;
     internal uint Proceso;
     internal Guid Ultimo;                              // last allowed desktop visited
     internal string Id = Guid.NewGuid().ToString("N");
     internal string Sitio = "";                        // last "x,y,width,height", to recognise a reopened window
     internal string Marca { get { return "Linde.Regla." + Id; } }
+
+    internal bool Incluye(Guid id) {
+        foreach (var destino in Destinos) if (destino.Id == id) return true;
+        return false;
+    }
 }
 
 sealed class GestorReglas {
@@ -38,6 +63,8 @@ sealed class GestorReglas {
     bool nombresCambiados, falloGuardado;
     DateTime guardarNombres;
     DateTime examinarDeNuevo;
+    DateTime proximaRevision;
+    List<KeyValuePair<Guid, string>> listaVista;   // desktops as they were at the last revision
     Exception errorCarga;
 
     public List<Regla> Reglas { get { return reglas; } }
@@ -51,6 +78,8 @@ sealed class GestorReglas {
         this.ruta = Path.GetFullPath(ruta ?? Rutas.Reglas);
         try {
             Cargar();
+            // Windows 11 26H2 cambia los GUID al arrancar: los nombres permiten recuperar la selección.
+            RevisarCon(escritorios.Ordenados());
         } catch (Exception ex) {
             reglas.Clear();
             errorCarga = ex;
@@ -72,14 +101,20 @@ sealed class GestorReglas {
                 Nombre = nodo.GetAttribute("nombre"),
                 Alias = nodo.GetAttribute("alias"),
                 Sitio = nodo.GetAttribute("sitio"),
-                Estado = "Esperando a la aplicación",
-                Escritorios = new List<Guid>()
+                Estado = "Esperando a la aplicación"
             };
             foreach (XmlElement escritorio in nodo.SelectNodes("escritorio")) {
                 Guid id;
                 if (!Guid.TryParse(escritorio.InnerText, out id) || id == Guid.Empty)
                     throw new InvalidDataException("Identificador de escritorio incorrecto.");
-                if (!regla.Escritorios.Contains(id)) regla.Escritorios.Add(id);
+                if (regla.Destinos.Exists(d => d.Id == id)) continue;
+                int indice;
+                regla.Destinos.Add(new Regla.DestinoEscritorio {
+                    Id = id,
+                    Nombre = escritorio.GetAttribute("nombre"),
+                    Indice = int.TryParse(escritorio.GetAttribute("indice"), NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out indice) ? indice : 0
+                });
             }
             if (nodo.GetAttribute("id").Length > 0) regla.Id = nodo.GetAttribute("id");
             if (regla.Aplicacion.Length == 0 || regla.Clase.Length == 0)
@@ -106,7 +141,14 @@ sealed class GestorReglas {
                         if (!string.IsNullOrEmpty(regla.Alias)) xml.WriteAttributeString("alias", regla.Alias);
                         xml.WriteAttributeString("id", regla.Id);
                         if (regla.Sitio.Length > 0) xml.WriteAttributeString("sitio", regla.Sitio);
-                        foreach (Guid id in regla.Escritorios) xml.WriteElementString("escritorio", id.ToString());
+                        foreach (var destino in regla.Destinos) {
+                            xml.WriteStartElement("escritorio");
+                            if (!string.IsNullOrEmpty(destino.Nombre)) xml.WriteAttributeString("nombre", destino.Nombre);
+                            if (destino.Indice > 0)
+                                xml.WriteAttributeString("indice", destino.Indice.ToString(CultureInfo.InvariantCulture));
+                            xml.WriteString(destino.Id.ToString());
+                            xml.WriteEndElement();
+                        }
                         xml.WriteEndElement();
                     }
                     xml.WriteEndElement();
@@ -118,6 +160,70 @@ sealed class GestorReglas {
         } finally {
             if (File.Exists(temporal)) File.Delete(temporal);
         }
+    }
+
+    // Vuelve a reconocer los escritorios guardados cuando Windows reparte GUID nuevos o el usuario
+    // añade, quita, renombra o mueve escritorios. No borra ninguna selección.
+    public bool RevisarEscritorios() {
+        var lista = escritorios.Ordenados();
+        if (lista.Count == 0) return false;
+        if (listaVista != null && MismasListas(listaVista, lista)) return false;
+        return RevisarCon(lista);
+    }
+
+    static bool MismasListas(List<KeyValuePair<Guid, string>> a, List<KeyValuePair<Guid, string>> b) {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+            if (a[i].Key != b[i].Key || !string.Equals(a[i].Value, b[i].Value, StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    static int IndiceEn(List<KeyValuePair<Guid, string>> lista, Guid id) {
+        for (int i = 0; i < lista.Count; i++) if (lista[i].Key == id) return i + 1;
+        return 0;
+    }
+
+    bool RevisarCon(List<KeyValuePair<Guid, string>> lista) {
+        listaVista = lista;
+        bool cambiado = false;
+        foreach (var regla in reglas) {
+            var despues = new List<Regla.DestinoEscritorio>();
+            var vistos = new HashSet<Guid>();
+            foreach (var destino in regla.Destinos) {
+                int posicion = IndiceEn(lista, destino.Id);
+                if (posicion > 0) {
+                    string nombre = lista[posicion - 1].Value;
+                    if (destino.Nombre != nombre || destino.Indice != posicion) cambiado = true;
+                    destino.Nombre = nombre;
+                    destino.Indice = posicion;
+                } else {
+                    Guid resuelto = Escritorios.ResolverEn(lista, destino.Nombre, destino.Indice);
+                    if (resuelto != Guid.Empty) {
+                        int indice = IndiceEn(lista, resuelto);
+                        destino.Id = resuelto;
+                        destino.Nombre = lista[indice - 1].Value;
+                        destino.Indice = indice;
+                        cambiado = true;
+                    }
+                }
+                if (!vistos.Add(destino.Id)) { cambiado = true; continue; }
+                despues.Add(destino);
+            }
+            if (despues.Count != regla.Destinos.Count) cambiado = true;
+            if (despues.Count != regla.Destinos.Count || cambiado) {
+                regla.Destinos.Clear();
+                regla.Destinos.AddRange(despues);
+            }
+        }
+        if (!cambiado) return false;
+        try {
+            Guardar();
+            nombresCambiados = false;
+        } catch (Exception ex) {
+            Principal.Log("No se pudieron guardar los anclajes al cambiar los escritorios: " + ex.Message);
+        }
+        foreach (var regla in reglas) if (regla.Destinos.Count > 0) Aplicar(regla);
+        return true;
     }
 
     Regla Vinculada(IntPtr h) {
@@ -146,7 +252,7 @@ sealed class GestorReglas {
             regla.Estado = "Esperando al Explorador";
             return;
         }
-        if (regla.Escritorios.Count == 0) {
+        if (regla.Destinos.Count == 0) {
             RemoveProp(h, MarcaPin);
             regla.Estado = nativa.Value || anclar(h, true) ? "Anclada" : "Pendiente de anclar";
             return;
@@ -157,7 +263,7 @@ sealed class GestorReglas {
             return;
         }
         Guid destino = DateTime.UtcNow < previstoHasta ? previsto : real;
-        bool aqui = regla.Escritorios.Contains(real), alli = regla.Escritorios.Contains(destino);
+        bool aqui = regla.Incluye(real), alli = regla.Incluye(destino);
         if (aqui && alli) {
             // Pinned for as long as an allowed desktop is shown, so switching between them moves nothing.
             regla.Ultimo = real;
@@ -181,12 +287,12 @@ sealed class GestorReglas {
             return;
         }
         var lista = escritorios.Lista();
-        regla.Estado = lista.Count > 0 && !regla.Escritorios.Exists(lista.ContainsKey)
+        regla.Estado = lista.Count > 0 && !regla.Destinos.Exists(d => lista.ContainsKey(d.Id))
             ? "Elige un escritorio disponible" : "Pendiente de cambiar los escritorios";
     }
 
     // True when some open window is limited to certain desktops.
-    public bool HayLimitadas { get { return reglas.Exists(r => r.Escritorios.Count > 0 && r.Ventana != IntPtr.Zero); } }
+    public bool HayLimitadas { get { return reglas.Exists(r => r.Destinos.Count > 0 && r.Ventana != IntPtr.Zero); } }
 
     public void Anticipar(Guid destino) {
         if (destino == Guid.Empty) return;
@@ -197,13 +303,13 @@ sealed class GestorReglas {
 
     public void Reaplicar() {
         foreach (var regla in reglas)
-            if (regla.Escritorios.Count > 0) Aplicar(regla);
+            if (regla.Destinos.Count > 0) Aplicar(regla);
     }
 
     // Leaves no temporary pin behind and keeps the latest window names.
     public void Soltar() {
         foreach (var regla in reglas) {
-            if (regla.Escritorios.Count == 0 || !Viva(regla) || GetProp(regla.Ventana, MarcaPin) == IntPtr.Zero) continue;
+            if (regla.Destinos.Count == 0 || !Viva(regla) || GetProp(regla.Ventana, MarcaPin) == IntPtr.Zero) continue;
             if (anclar(regla.Ventana, false)) RemoveProp(regla.Ventana, MarcaPin);
         }
         GuardarNombres(true);
@@ -255,6 +361,10 @@ sealed class GestorReglas {
     }
 
     public void Ciclo() {
+        if (DateTime.UtcNow >= proximaRevision) {
+            proximaRevision = DateTime.UtcNow.AddSeconds(5);
+            RevisarEscritorios();
+        }
         activas.Clear();
         bool cerrada = false;
         foreach (var regla in reglas) {
@@ -313,7 +423,7 @@ sealed class GestorReglas {
             var coincidencias = ventanas.FindAll(v => v.Coincide(regla));
             regla.Estado = coincidencias.Count == 0 ? "Esperando a la aplicación" : "Elige una ventana";
             var nativas = coincidencias.FindAll(v => v.Nativa);
-            if (regla.Escritorios.Count == 0 && nativas.Count == 1 &&
+            if (regla.Destinos.Count == 0 && nativas.Count == 1 &&
                 pendientes.FindAll(r => nativas[0].Coincide(r)).Count == 1) {
                 Asociar(regla, nativas[0].Handle);
                 ventanas.Remove(nativas[0]);
@@ -345,9 +455,9 @@ sealed class GestorReglas {
         }
         Dictionary<Guid, string> escritoriosDisponibles = null;
         foreach (var regla in pendientes) {
-            if (regla.Ventana != IntPtr.Zero || regla.Escritorios.Count == 0) continue;
+            if (regla.Ventana != IntPtr.Zero || regla.Destinos.Count == 0) continue;
             if (escritoriosDisponibles == null) escritoriosDisponibles = escritorios.Lista();
-            if (escritoriosDisponibles.Count > 0 && !regla.Escritorios.Exists(escritoriosDisponibles.ContainsKey))
+            if (escritoriosDisponibles.Count > 0 && !regla.Destinos.Exists(d => escritoriosDisponibles.ContainsKey(d.Id)))
                 regla.Estado = "Elige un escritorio disponible";
         }
         if (errorCarga != null) return;
@@ -370,8 +480,7 @@ sealed class GestorReglas {
         var regla = new Regla {
             Nombre = ventana.Nombre.Length == 0 ? ventana.Clase : ventana.Nombre,
             Aplicacion = ventana.Aplicacion,
-            Clase = ventana.Clase,
-            Escritorios = new List<Guid>()
+            Clase = ventana.Clase
         };
         Asociar(regla, ventana.Handle);
         return regla;
@@ -432,17 +541,28 @@ sealed class GestorReglas {
 
     public void Configurar(Regla regla, List<Guid> ids) {
         if (!reglas.Contains(regla)) throw new InvalidOperationException("Este anclaje ya se ha quitado.");
-        var anteriores = regla.Escritorios;
+        var anteriores = new List<Regla.DestinoEscritorio>(regla.Destinos);
         var seleccion = new List<Guid>();
         foreach (Guid id in ids) {
             if (id == Guid.Empty) throw new ArgumentException("Elige un escritorio válido.");
             if (!seleccion.Contains(id)) seleccion.Add(id);
         }
-        regla.Escritorios = seleccion;
+        regla.Destinos.Clear();
+        foreach (Guid id in seleccion) {
+            // Toma el nombre actual de la lista; si el GUID ya no existe (una prueba o un cambio a medias),
+            // conserva el nombre con el que se eligió.
+            var previo = anteriores.Find(d => d.Id == id);
+            string nombre = escritorios.Nombre(id);
+            if (nombre.Length == 0 && previo != null) nombre = previo.Nombre;
+            int indice = escritorios.Indice(id);
+            if (indice <= 0 && previo != null) indice = previo.Indice;
+            regla.Destinos.Add(new Regla.DestinoEscritorio { Id = id, Nombre = nombre, Indice = indice });
+        }
         regla.Ultimo = Guid.Empty;
         try { Guardar(); }
         catch {
-            regla.Escritorios = anteriores;
+            regla.Destinos.Clear();
+            regla.Destinos.AddRange(anteriores);
             throw;
         }
         Aplicar(regla);

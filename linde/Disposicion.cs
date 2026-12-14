@@ -18,6 +18,8 @@ sealed class Disposicion {
         public string Mon;               // identity of the monitor the window was on (null in layouts saved by earlier versions)
         public int Ox, Oy;               // where that monitor's top-left corner was then
         public Guid Escritorio;          // virtual desktop it was on (empty in layouts saved by earlier versions)
+        public string NombreEscritorio;  // desktop name, which survives a restart ("" in layouts saved by earlier versions)
+        public int IndiceEscritorio;     // 1-based desktop position as a fallback (0 unknown)
 
         // The same place after its monitor moved by (dx, dy) in the virtual screen.
         public Sitio Desplazado(int dx, int dy) {
@@ -34,10 +36,17 @@ sealed class Disposicion {
     public Func<List<Pantalla>> FuentePantallas = Pantallas.Leer;
     // The virtual desktop of a window, and the way back to it; tests replace them.
     public Func<IntPtr, Guid> EscritorioDe = delegate { return Guid.Empty; };
+    public Func<Guid, string> NombreDe = delegate { return ""; };          // current name of a desktop ("" unknown)
+    public Func<Guid, int> IndiceDe = delegate { return 0; };              // current 1-based position (0 unknown)
+    // Whether the current desktop list is known; without it a saved GUID is kept as it was.
+    public Func<bool> HayLista = delegate { return false; };
+    // Current GUID for a desktop saved by name and position; Guid.Empty when it cannot be recognised.
+    public Func<string, int, Guid> ResolverEscritorio = delegate { return Guid.Empty; };
     public Func<IntPtr, Guid, bool> MoverAEscritorio = delegate { return false; };
     public Func<IntPtr, bool> MoverEscritorio = delegate { return true; };   // false for pinned windows, whose pins decide
     readonly Dictionary<string, long> duenios = new Dictionary<string, long>();   // saved place -> the window that took it
     readonly HashSet<long> desminimizadas = new HashSet<long>();   // already brought back during this recovery sequence
+    readonly HashSet<string> avisados = new HashSet<string>();    // layouts whose desktop could not be resolved, logged once
     readonly uint procesoPropio =(uint)System.Diagnostics.Process.GetCurrentProcess().Id;
 
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint acceso, bool heredar, uint pid);
@@ -124,6 +133,11 @@ sealed class Disposicion {
                     Guid id;
                     if (Guid.TryParse(nodo.GetAttribute("escritorio"), out id)) s.Escritorio = id;
                 }
+                if (nodo.HasAttribute("nombre")) s.NombreEscritorio = nodo.GetAttribute("nombre");
+                int indice;
+                if (nodo.HasAttribute("indice") &&
+                    int.TryParse(nodo.GetAttribute("indice"), NumberStyles.Integer, CultureInfo.InvariantCulture, out indice))
+                    s.IndiceEscritorio = indice;
                 var n = Array.ConvertAll(nodo.GetAttribute("sitio").Split(','), v => int.Parse(v, CultureInfo.InvariantCulture));
                 s.L = n[0]; s.T = n[1]; s.W = n[2]; s.H = n[3]; s.Maximizada = n[4] == 1;
                 s.Wp.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
@@ -136,7 +150,39 @@ sealed class Disposicion {
                 guardadas.Add(s);
             }
         }
+        foreach (var s in guardadas) ResolverGuardada(s);
         return guardadas;
+    }
+
+    // A saved desktop GUID is only a cache: after a restart it may be gone, so the name and the
+    // position in the list decide. An entry that cannot be recognised stays on the current desktop.
+    void ResolverGuardada(Sitio s) {
+        if (!HayLista()) return;   // sin la lista actual no se puede saber si el GUID sigue existiendo
+        if (s.Escritorio != Guid.Empty) {
+            string nombre = NombreDe(s.Escritorio);
+            if (!string.IsNullOrEmpty(nombre)) {
+                s.NombreEscritorio = nombre;
+                int indice = IndiceDe(s.Escritorio);
+                if (indice > 0) s.IndiceEscritorio = indice;
+                return;
+            }
+        }
+        if (s.Escritorio == Guid.Empty && string.IsNullOrEmpty(s.NombreEscritorio) && s.IndiceEscritorio <= 0) return;
+        Guid actual = ResolverEscritorio(s.NombreEscritorio ?? "", s.IndiceEscritorio);
+        if (actual != Guid.Empty) {
+            s.Escritorio = actual;
+            string nombre = NombreDe(actual);
+            if (!string.IsNullOrEmpty(nombre)) s.NombreEscritorio = nombre;
+            int indice = IndiceDe(actual);
+            if (indice > 0) s.IndiceEscritorio = indice;
+            return;
+        }
+        if (s.Escritorio == Guid.Empty) return;
+        string clave = Clave(s) + "|" + s.Escritorio.ToString("D");
+        if (avisados.Add(clave))
+            Principal.Log("Disposicion: el escritorio guardado de '" + s.Titulo +
+                "' ya no existe y no se reconoce por nombre ni posicion; se deja donde se abra.");
+        s.Escritorio = Guid.Empty;
     }
 
     // One saved place, told apart from the others by everything the layout stores about it.
@@ -273,7 +319,14 @@ sealed class Disposicion {
                 nodo.SetAttribute("origen", Numeros(s.Ox, s.Oy));
             }
             var escritorio = EscritorioDe(h);
-            if (escritorio != Guid.Empty) nodo.SetAttribute("escritorio", escritorio.ToString("D"));
+            if (escritorio != Guid.Empty) {
+                nodo.SetAttribute("escritorio", escritorio.ToString("D"));
+                // El GUID cambia en cada arranque; el nombre y la posicion permiten reconocerlo despues.
+                string nombre = NombreDe(escritorio);
+                if (!string.IsNullOrEmpty(nombre)) nodo.SetAttribute("nombre", nombre);
+                int indice = IndiceDe(escritorio);
+                if (indice > 0) nodo.SetAttribute("indice", indice.ToString(CultureInfo.InvariantCulture));
+            }
             var r = s.Wp.rcNormalPosition;
             nodo.SetAttribute("sitio", Numeros(s.L, s.T, s.W, s.H, s.Maximizada ? 1 : 0, r.Left, r.Top, r.Right, r.Bottom));
             grupo.AppendChild(nodo);
