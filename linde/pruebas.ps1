@@ -168,6 +168,13 @@ static class Pruebas {
         Verificar(!Principal.PuedeAutoguardar(true, arranque, arranque.AddMinutes(10), 1), "con colocaciones en curso no guarda");
         Verificar(!Principal.PuedeAutoguardar(false, arranque, arranque.AddMinutes(30), 0), "con colocar desactivado no guarda");
         Verificar(Principal.PuedeAutoguardar(true, arranque, arranque.AddMinutes(10), 0), "a los 10 minutos y sin colocaciones guarda");
+        // A restart in the middle of a session must neither replace the windows nor lose the layout.
+        Verificar(Principal.EsArranqueDeSesion(5UL * 60 * 1000), "con Windows recien arrancado es el arranque de la sesion");
+        Verificar(!Principal.EsArranqueDeSesion(3UL * 60 * 60 * 1000), "con Windows encendido horas es un reinicio a mitad de sesion");
+        Verificar(Principal.PuedeGuardarAlSalir(true, false, TimeSpan.FromMinutes(2), 0), "a mitad de sesion se guarda aunque lleve poco");
+        Verificar(!Principal.PuedeGuardarAlSalir(true, true, TimeSpan.FromMinutes(2), 0), "recien iniciada la sesion no se guarda al salir");
+        Verificar(Principal.PuedeGuardarAlSalir(true, true, TimeSpan.FromMinutes(12), 0), "pasados diez minutos se guarda al salir");
+        Verificar(!Principal.PuedeGuardarAlSalir(true, false, TimeSpan.FromMinutes(30), 1), "con colocaciones en curso no se guarda al salir");
         Console.WriteLine("OK guardas del autoguardado");
     }
 

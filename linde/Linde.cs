@@ -214,6 +214,22 @@ class Principal : Form {
 
     int ColocacionesPendientes { get { return cola.Count + colocacionesEnVuelo; } }
 
+    [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+
+    // Linde starts with the session (sign-in or restart of Windows) or in the middle of one (it was restarted or updated).
+    // Only in the first case the windows still have to be put back; in the second they are where the user left them,
+    // and the saved layout may be minutes behind.
+    internal static bool EsArranqueDeSesion(ulong msDesdeArranqueDeWindows) {
+        return msDesdeArranqueDeWindows < 20UL * 60 * 1000;
+    }
+    readonly bool arranqueDeSesion = EsArranqueDeSesion(GetTickCount64());
+
+    // Saving when the resident quits keeps the layout current for the next start. Not when it quits soon after a
+    // session started: some windows may not have been reopened yet and would be forgotten.
+    internal static bool PuedeGuardarAlSalir(bool colocar, bool arranqueDeSesion, TimeSpan vivo, int colocacionesPendientes) {
+        return colocar && colocacionesPendientes == 0 && !(arranqueDeSesion && vivo.TotalMinutes < 10);
+    }
+
     // Decisión pura para poder probarla sin UI: solo con «colocar al abrir» activo, pasados diez
     // minutos desde el arranque y sin colocaciones pendientes ni en curso.
     internal static bool PuedeAutoguardar(bool colocar, DateTime inicio, DateTime ahora, int colocacionesPendientes) {
@@ -353,6 +369,12 @@ class Principal : Form {
         if (arranqueSiguiente >= colocacionesArranque.Length || ajustes == null || !ajustes.Colocar) return;
         if (congelado || pasadaSiguiente >= 0 || colocando) return;
         if (DateTime.Now < colocacionesArranque[arranqueSiguiente]) return;
+        if (!arranqueDeSesion) {
+            // Restarted in the middle of a session: the windows are where the user left them.
+            arranqueSiguiente = colocacionesArranque.Length;
+            Log("Linde se reinició a mitad de sesión: no se recolocan las ventanas ya abiertas.");
+            return;
+        }
         arranqueSiguiente++;
         if (!File.Exists(Rutas.Disposicion)) return;
         try { ColocarVentanasDeArranque(); }
@@ -438,8 +460,19 @@ class Principal : Form {
     bool? ConsultarAnclaje(IntPtr h) { return AnclajeNativo(h, null); }
     bool CambiarAnclaje(IntPtr h, bool valor) { return AnclajeNativo(h, valor) == valor; }
 
+    // Quitting (tray menu, update, --salir): the layout is current as of now, unless the screens are changing.
+    void GuardarAlSalirDelResidente() {
+        try {
+            if (congelado || pasadaSiguiente >= 0 || guardadoAlSalir) return;
+            if (!PuedeGuardarAlSalir(ajustes != null && ajustes.Colocar, arranqueDeSesion, DateTime.Now - inicio, ColocacionesPendientes)) return;
+            guardadoAlSalir = true;
+            Autoguardar();
+        } catch (Exception ex) { Log("No se pudo guardar la disposición al salir: " + ex.Message); }
+    }
+
     protected override void Dispose(bool disposing) {
         if (disposing) {
+            GuardarAlSalirDelResidente();
             if (atajoRegistrado && IsHandleCreated) Nat.UnregisterHotKey(Handle, IdAtajo);
             tick.Dispose();
             vigia.Dispose();
