@@ -109,6 +109,63 @@ sealed class ListaVentanas : ListBox {
     }
 }
 
+// Desplegable de lista cerrada con los colores de Linde: superficie oscura, borde que se ilumina con el
+// ratón o el foco, chevron propio y la lista con la misma selección que las demás. En contraste alto manda Windows.
+sealed class ComboLinde : ComboBox {
+    bool encima;
+
+    public ComboLinde() {
+        DropDownStyle = ComboBoxStyle.DropDownList;
+        if (SystemInformation.HighContrast) return;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        DrawMode = DrawMode.OwnerDrawFixed;
+        FlatStyle = FlatStyle.Flat;
+    }
+
+    protected override void OnFontChanged(EventArgs e) {
+        base.OnFontChanged(e);
+        if (!SystemInformation.HighContrast) ItemHeight = Font.Height + 12;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); encima = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); encima = false; Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e) {
+        if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
+        var g = e.Graphics;
+        g.Clear(TemaLinde.Superficie);
+        bool activo = Enabled && (Focused || DroppedDown || encima);
+        using (var borde = new Pen(activo ? TemaLinde.Acento : Color.FromArgb(90, 106, 98)))
+            g.DrawRectangle(borde, 0, 0, Width - 1, Height - 1);
+        int zonaFlecha = Height;
+        var texto = new Rectangle(10, 0, Width - zonaFlecha - 10, Height);
+        TextRenderer.DrawText(g, SelectedItem == null ? "" : SelectedItem.ToString(), Font, texto,
+            Enabled ? ForeColor : TemaLinde.Secundario,
+            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        float cx = Width - zonaFlecha / 2f, cy = Height / 2f, a = Math.Max(3.5f, Height / 9f);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var trazo = new Pen(activo ? TemaLinde.Acento : TemaLinde.Secundario, 1.6f)) {
+            trazo.StartCap = trazo.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            g.DrawLines(trazo, new[] { new PointF(cx - a, cy - a / 2), new PointF(cx, cy + a / 2), new PointF(cx + a, cy - a / 2) });
+        }
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e) {
+        if (SystemInformation.HighContrast) { base.OnDrawItem(e); return; }
+        if (e.Index < 0 || e.Index >= Items.Count) return;
+        bool elegida = (e.State & DrawItemState.Selected) != 0;
+        using (var relleno = new SolidBrush(elegida ? TemaLinde.Acento : TemaLinde.Superficie))
+            e.Graphics.FillRectangle(relleno, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, Items[e.Index].ToString(), Font, Rectangle.Inflate(e.Bounds, -10, 0),
+            elegida ? TemaLinde.SobreAcento : TemaLinde.Texto,
+            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
 sealed class BotonTema : Button {
     protected override void OnPaint(PaintEventArgs e) {
         if (Enabled || SystemInformation.HighContrast) {

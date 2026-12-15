@@ -12,7 +12,7 @@ sealed class FormAjustes : VentanaLinde {
     readonly CheckBox colocar = new CasillaLinde { Text = Textos.AjustesColocar, AutoSize = true };
     readonly CheckBox todas = new CasillaLinde { Text = Textos.AjustesTodas, AutoSize = true };
     readonly CheckBox inicio = new CasillaLinde { Text = Textos.AjustesInicio, AutoSize = true };
-    readonly ComboBox idioma = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 260 };
+    readonly ComboBox idioma = new ComboLinde { Width = 260 };
     readonly Button aplicar = Boton(Textos.AjustesGuardar, true);
     readonly Button buscar = Boton(Textos.AjustesBuscar);
     readonly Label aviso = new Label { Tag = "secundario", AutoSize = true, Visible = false, Margin = new Padding(3, 0, 3, 9) };
@@ -103,9 +103,10 @@ sealed class FormAjustes : VentanaLinde {
         idioma.Items.Add(new OpcionIdioma("", Textos.IdiomaAutomatico));
         foreach (var i in Textos.Idiomas) idioma.Items.Add(new OpcionIdioma(i.Codigo, i.Nombre));
         idioma.AccessibleName = Textos.AjustesIdioma;
-        var filaIdioma = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(3, 4, 3, 0) };
-        filaIdioma.Controls.Add(new Label { Text = Textos.AjustesIdioma, AutoSize = true, Margin = new Padding(0, 6, 8, 0) });
-        idioma.Margin = new Padding(0);
+        // Fixed height: the combo grows with its item height after this row was measured, and an AutoSize row clipped it.
+        var filaIdioma = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = texto.Height + 26, WrapContents = false, Margin = new Padding(3, 4, 3, 0) };
+        filaIdioma.Controls.Add(new Label { Text = Textos.AjustesIdioma, AutoSize = true, Margin = new Padding(0, 9, 8, 0) });
+        idioma.Margin = new Padding(0, 2, 0, 0);
         filaIdioma.Controls.Add(idioma);
         opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         opciones.Controls.Add(filaIdioma, 0, 12);
