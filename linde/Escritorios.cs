@@ -154,7 +154,7 @@ sealed class Escritorios : IDisposable {
                     var desktop = (IDesktop)objeto;
                     var nombre = desktop.GetName();
                     lista.Add(new KeyValuePair<Guid, string>(desktop.GetId(),
-                        string.IsNullOrWhiteSpace(nombre) ? "Escritorio " + (i + 1) : nombre));
+                        string.IsNullOrWhiteSpace(nombre) ? Textos.ResidenteEscritorioNumero(i + 1) : nombre));
                 } finally { Liberar(objeto); }
             }
             foreach (var id in new List<Guid>(orden.Keys)) {

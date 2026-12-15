@@ -81,7 +81,7 @@ static class Actualizaciones {
     // Reads the manifest published with a tag and refuses anything that does not look exactly right.
     public static Manifiesto Validar(string json, string etiqueta, string actual) {
         if (json == null || json.Length > 8192)
-            throw new InvalidDataException("El manifiesto de la actualización no es válido.");
+            throw new InvalidDataException(Textos.ActualizacionesManifiestoNoValido);
         var m = new Manifiesto {
             Etiqueta = etiqueta, Version = Texto(json, "version"),
             Archivo = Texto(json, "file"), Sha256 = Texto(json, "sha256")
@@ -90,17 +90,17 @@ static class Actualizaciones {
         if (!long.TryParse(Texto(json, "size"), NumberStyles.None, CultureInfo.InvariantCulture, out tamano)) tamano = 0;
         m.Tamano = tamano;
         if (Partes(m.Version) == null)
-            throw new InvalidDataException("El manifiesto de la actualización no trae una versión válida.");
+            throw new InvalidDataException(Textos.ActualizacionesManifiestoSinVersion);
         if (!MasNueva(m.Version, actual))
-            throw new InvalidDataException("La actualización anunciada (" + m.Version + ") no es más nueva que la instalada (" + actual + ").");
+            throw new InvalidDataException(Textos.ActualizacionesNoEsMasNueva(m.Version, actual));
         if (etiqueta != null && etiqueta.TrimStart('v', 'V') != m.Version)
-            throw new InvalidDataException("La versión del manifiesto no coincide con la publicada.");
+            throw new InvalidDataException(Textos.ActualizacionesVersionNoCoincide);
         if (m.Archivo != Instalador)
-            throw new InvalidDataException("El manifiesto nombra un archivo que no es el instalador de Linde.");
+            throw new InvalidDataException(Textos.ActualizacionesArchivoAjeno);
         if (m.Sha256 == null || m.Sha256.Length != 64 || !SoloHex(m.Sha256))
-            throw new InvalidDataException("El manifiesto no trae una huella SHA-256 válida.");
+            throw new InvalidDataException(Textos.ActualizacionesHuellaNoValida);
         if (m.Tamano < TamanoMinimo || m.Tamano > TamanoMaximo)
-            throw new InvalidDataException("El manifiesto anuncia un tamaño que no puede ser el instalador.");
+            throw new InvalidDataException(Textos.ActualizacionesTamanoImposible);
         return m;
     }
 
@@ -110,7 +110,7 @@ static class Actualizaciones {
         try {
             string etiqueta = Texto(Leer(UrlApi(), 65536), "tag_name");
             if (string.IsNullOrEmpty(etiqueta))
-                throw new InvalidDataException("GitHub no ha devuelto una versión publicada.");
+                throw new InvalidDataException(Textos.ActualizacionesSinVersionPublicada);
             etiqueta = etiqueta.Trim();
             if (!MasNueva(etiqueta, actual)) return resultado;   // up to date
             resultado.Nueva = Validar(Leer(UrlManifiesto(etiqueta), 8192), etiqueta, actual);
@@ -129,7 +129,7 @@ static class Actualizaciones {
                 while ((leidos = entrada.Read(trozo, 0, trozo.Length)) > 0) {
                     salida.Write(trozo, 0, leidos);
                     if (salida.Length > TamanoMaximo)
-                        throw new InvalidDataException("El instalador descargado es demasiado grande.");
+                        throw new InvalidDataException(Textos.ActualizacionesInstaladorGrande);
                 }
             }
             Verificar(destino, m);
@@ -148,9 +148,9 @@ static class Actualizaciones {
     static void Verificar(string ruta, Manifiesto m) {
         var fichero = new FileInfo(ruta);
         if (!fichero.Exists || fichero.Length != m.Tamano)
-            throw new InvalidDataException("El instalador descargado no tiene el tamaño anunciado.");
+            throw new InvalidDataException(Textos.ActualizacionesInstaladorTamano);
         if (!string.Equals(Huella(ruta), m.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("El instalador descargado no coincide con su huella SHA-256.");
+            throw new InvalidDataException(Textos.ActualizacionesInstaladorHuella);
     }
 
     public static string Huella(string ruta) {
@@ -209,13 +209,13 @@ static class Actualizaciones {
 
     static string Leer(string url, int maximo) {
         using (var entrada = Abrir(url)) {
-            if (entrada == null) throw new InvalidDataException("No se pudo abrir " + url + ".");
+            if (entrada == null) throw new InvalidDataException(Textos.ActualizacionesNoSePudoAbrir(url));
             var memoria = new MemoryStream();
             var trozo = new byte[4096];
             int leidos;
             while ((leidos = entrada.Read(trozo, 0, trozo.Length)) > 0) {
                 if (memoria.Length + leidos > maximo)
-                    throw new InvalidDataException("La respuesta de GitHub es demasiado grande.");
+                    throw new InvalidDataException(Textos.ActualizacionesRespuestaGrande);
                 memoria.Write(trozo, 0, leidos);
             }
             return Encoding.UTF8.GetString(memoria.ToArray());
@@ -257,11 +257,11 @@ static class Actualizaciones {
         if (red != null) {
             var respuesta = red.Response as HttpWebResponse;
             if (respuesta != null) {
-                if ((int)respuesta.StatusCode == 404) return "Todavía no hay una versión publicada en GitHub.";
-                return "GitHub respondió " + (int)respuesta.StatusCode + ".";
+                if ((int)respuesta.StatusCode == 404) return Textos.ActualizacionesSinPublicar;
+                return Textos.ActualizacionesGitHubRespondio((int)respuesta.StatusCode);
             }
-            if (red.Status == WebExceptionStatus.Timeout) return "GitHub no respondió a tiempo.";
-            return "No se pudo conectar con GitHub.";
+            if (red.Status == WebExceptionStatus.Timeout) return Textos.ActualizacionesSinRespuesta;
+            return Textos.ActualizacionesSinConexion;
         }
         return ex.Message;
     }

@@ -27,7 +27,7 @@ Use one edition at a time. Exit the running copy from the tray before switching 
 ## Choose desktops
 
 1. Focus the window you want to pin and press **Win+Alt+A**. It initially appears on all desktops. Press the shortcut again on the same window to remove its rule.
-2. Open **Linde** from Start, double-click the executable, or click its tray icon. The panel is in Spanish. To pin a window by name, click **Anclar ventana…** and choose it from the list.
+2. Open **Linde** from Start, double-click the executable, or click its tray icon. The panel follows the language of Windows (German, English, Spanish, French, Italian, Portuguese, Japanese or Chinese; change it in Settings). To pin a window by name, click **Anclar ventana…** and choose it from the list.
 3. Select the window, clear **Todos los escritorios**, check the desktops where it belongs, and click **Guardar cambios**. For example, check Work and Reading to make the window follow you between those two. When you visit Games, it stays on the last allowed desktop.
 4. To remove an app that is currently closed, select its rule and click **Quitar anclaje**. If several similar windows match, use **Elegir ventana…** to identify the right one.
 

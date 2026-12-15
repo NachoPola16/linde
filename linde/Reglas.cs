@@ -101,7 +101,7 @@ sealed class GestorReglas {
                 Nombre = nodo.GetAttribute("nombre"),
                 Alias = nodo.GetAttribute("alias"),
                 Sitio = nodo.GetAttribute("sitio"),
-                Estado = "Esperando a la aplicación"
+                Estado = Textos.EstadoEsperandoAplicacion
             };
             foreach (XmlElement escritorio in nodo.SelectNodes("escritorio")) {
                 Guid id;
@@ -125,7 +125,7 @@ sealed class GestorReglas {
 
     void Guardar() {
         if (errorCarga != null)
-            throw new InvalidOperationException("Revisa el archivo de anclajes guardados antes de cambiar las reglas.", errorCarga);
+            throw new InvalidOperationException(Textos.ReglaRevisarArchivo, errorCarga);
         Directory.CreateDirectory(Path.GetDirectoryName(ruta));
         string temporal = ruta + ".tmp";
         try {
@@ -249,17 +249,17 @@ sealed class GestorReglas {
         if (!Viva(regla)) return;
         bool? nativa = anclada(h);
         if (!nativa.HasValue) {
-            regla.Estado = "Esperando al Explorador";
+            regla.Estado = Textos.EstadoEsperandoExplorador;
             return;
         }
         if (regla.Destinos.Count == 0) {
             RemoveProp(h, MarcaPin);
-            regla.Estado = nativa.Value || anclar(h, true) ? "Anclada" : "Pendiente de anclar";
+            regla.Estado = nativa.Value || anclar(h, true) ? Textos.EstadoAnclada : Textos.EstadoPendienteAnclar;
             return;
         }
         Guid real = escritorios.Actual();
         if (real == Guid.Empty) {
-            regla.Estado = "Escritorios no disponibles";
+            regla.Estado = Textos.EstadoEscritoriosNoDisponibles;
             return;
         }
         Guid destino = DateTime.UtcNow < previstoHasta ? previsto : real;
@@ -268,27 +268,27 @@ sealed class GestorReglas {
             // Pinned for as long as an allowed desktop is shown, so switching between them moves nothing.
             regla.Ultimo = real;
             SetProp(h, MarcaPin, new IntPtr(1));
-            if (nativa.Value || anclar(h, true)) regla.Estado = "Anclada";
+            if (nativa.Value || anclar(h, true)) regla.Estado = Textos.EstadoAnclada;
             else {
                 RemoveProp(h, MarcaPin);
-                regla.Estado = escritorios.Situar(h, regla.Escritorios) ? "Anclada" : "Pendiente de cambiar los escritorios";
+                regla.Estado = escritorios.Situar(h, regla.Escritorios) ? Textos.EstadoAnclada : Textos.EstadoPendienteCambiarEscritorios;
             }
             return;
         }
         if (nativa.Value && !anclar(h, false)) {
-            regla.Estado = "Pendiente de cambiar los escritorios";
+            regla.Estado = Textos.EstadoPendienteCambiarEscritorios;
             return;
         }
         RemoveProp(h, MarcaPin);
         bool colocada = alli ? escritorios.Mover(h, destino)          // put it there before arriving
             : aqui || escritorios.Situar(h, regla.Escritorios, regla.Ultimo);
         if (colocada) {
-            regla.Estado = "Anclada";
+            regla.Estado = Textos.EstadoAnclada;
             return;
         }
         var lista = escritorios.Lista();
         regla.Estado = lista.Count > 0 && !regla.Destinos.Exists(d => lista.ContainsKey(d.Id))
-            ? "Elige un escritorio disponible" : "Pendiente de cambiar los escritorios";
+            ? Textos.EstadoEligeEscritorioDisponible : Textos.EstadoPendienteCambiarEscritorios;
     }
 
     // True when some open window is limited to certain desktops.
@@ -350,7 +350,7 @@ sealed class GestorReglas {
     }
 
     public void Renombrar(Regla regla, string alias) {
-        if (!reglas.Contains(regla)) throw new InvalidOperationException("Este anclaje ya se ha quitado.");
+        if (!reglas.Contains(regla)) throw new InvalidOperationException(Textos.ReglaYaQuitada);
         string anterior = regla.Alias;
         regla.Alias = (alias ?? "").Trim();
         try { Guardar(); }
@@ -421,7 +421,7 @@ sealed class GestorReglas {
         foreach (var regla in pendientes) {
             if (regla.Ventana != IntPtr.Zero) continue;
             var coincidencias = ventanas.FindAll(v => v.Coincide(regla));
-            regla.Estado = coincidencias.Count == 0 ? "Esperando a la aplicación" : "Elige una ventana";
+            regla.Estado = coincidencias.Count == 0 ? Textos.EstadoEsperandoAplicacion : Textos.EstadoEligeVentana;
             var nativas = coincidencias.FindAll(v => v.Nativa);
             if (regla.Destinos.Count == 0 && nativas.Count == 1 &&
                 pendientes.FindAll(r => nativas[0].Coincide(r)).Count == 1) {
@@ -458,7 +458,7 @@ sealed class GestorReglas {
             if (regla.Ventana != IntPtr.Zero || regla.Destinos.Count == 0) continue;
             if (escritoriosDisponibles == null) escritoriosDisponibles = escritorios.Lista();
             if (escritoriosDisponibles.Count > 0 && !regla.Destinos.Exists(d => escritoriosDisponibles.ContainsKey(d.Id)))
-                regla.Estado = "Elige un escritorio disponible";
+                regla.Estado = Textos.EstadoEligeEscritorioDisponible;
         }
         if (errorCarga != null) return;
         int inicial = reglas.Count;
@@ -535,16 +535,16 @@ sealed class GestorReglas {
                 anclar(ventana.Handle, false);
             throw;
         }
-        regla.Estado = "Anclada";
+        regla.Estado = Textos.EstadoAnclada;
         return regla;
     }
 
     public void Configurar(Regla regla, List<Guid> ids) {
-        if (!reglas.Contains(regla)) throw new InvalidOperationException("Este anclaje ya se ha quitado.");
+        if (!reglas.Contains(regla)) throw new InvalidOperationException(Textos.ReglaYaQuitada);
         var anteriores = new List<Regla.DestinoEscritorio>(regla.Destinos);
         var seleccion = new List<Guid>();
         foreach (Guid id in ids) {
-            if (id == Guid.Empty) throw new ArgumentException("Elige un escritorio válido.");
+            if (id == Guid.Empty) throw new ArgumentException(Textos.ReglaEscritorioInvalido);
             if (!seleccion.Contains(id)) seleccion.Add(id);
         }
         regla.Destinos.Clear();
@@ -576,7 +576,7 @@ sealed class GestorReglas {
         if (h != IntPtr.Zero && Vinculada(h) == regla) {
             bool? nativa = anclada(h);
             if (!nativa.HasValue || (nativa.Value && !anclar(h, false)))
-                throw new InvalidOperationException("Windows no pudo quitar el anclaje. Vuelve a intentarlo.");
+                throw new InvalidOperationException(Textos.ReglaNoSePudoQuitar);
             seQuitoAnclaje = nativa.Value;
         }
         reglas.RemoveAt(indice);
@@ -593,11 +593,11 @@ sealed class GestorReglas {
     }
 
     public void Vincular(Regla regla, IntPtr h) {
-        if (!reglas.Contains(regla)) throw new InvalidOperationException("Este anclaje ya se ha quitado.");
+        if (!reglas.Contains(regla)) throw new InvalidOperationException(Textos.ReglaYaQuitada);
         var ventana = Candidata(h) ? Identificar(h) : null;
         if (ventana == null || !ventana.Coincide(regla) || Vinculada(h) != null ||
             Viva(regla))
-            throw new InvalidOperationException("Esta ventana ya no está disponible para el anclaje.");
+            throw new InvalidOperationException(Textos.ReglaVentanaNoDisponibleAnclaje);
         string anterior = regla.Nombre;
         if (ventana.Nombre.Length > 0) regla.Nombre = ventana.Nombre;
         try { Guardar(); }
@@ -640,7 +640,7 @@ sealed class GestorReglas {
             indices[titulo] = ++indice;
             resultado[h] = titulo + " · " + indice + "/" + repeticiones[titulo];
             RECT r;
-            if (Nat.IsIconic(h)) resultado[h] += " (minimizada)";
+            if (Nat.IsIconic(h)) resultado[h] += " (" + Textos.ReglaMinimizada + ")";
             else if (Nat.GetWindowRect(h, out r)) resultado[h] += " (" + r.Left + ", " + r.Top + ")";
         }
     }
@@ -678,7 +678,7 @@ sealed class GestorReglas {
     }
 
     public Regla AnclarSeleccionada(IntPtr h) {
-        const string noDisponible = "Esta ventana ya no está disponible. Abre de nuevo el selector.";
+        string noDisponible = Textos.ReglaVentanaNoDisponible;
         VentanaRegla original;
         if (!candidatasAnclaje.TryGetValue(h, out original) || !DisponibleEnEscritorio(h) ||
             GetProp(h, marcaSelector) == IntPtr.Zero) throw new InvalidOperationException(noDisponible);
@@ -691,7 +691,7 @@ sealed class GestorReglas {
         if (existente != null) return existente;
         var pendientes = reglas.FindAll(r => !Viva(r) && ventana.Coincide(r));
         if (pendientes.Count > 1)
-            throw new InvalidOperationException("Hay varios anclajes guardados para esta aplicación. Selecciona uno y usa «Elegir ventana».");
+            throw new InvalidOperationException(Textos.ReglaVariosAnclajes);
         bool? nativa = anclada(h);
         if (!nativa.HasValue || GetProp(h, marcaSelector) == IntPtr.Zero)
             throw new InvalidOperationException(noDisponible);
@@ -700,7 +700,7 @@ sealed class GestorReglas {
             return pendientes[0];
         }
         if (!nativa.Value && !anclar(h, true))
-            throw new InvalidOperationException("Windows no pudo anclar esta ventana.");
+            throw new InvalidOperationException(Textos.ReglaNoSePudoAnclar);
         return GuardarNueva(ventana, !nativa.Value, marcaSelector);
     }
 

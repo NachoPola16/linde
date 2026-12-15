@@ -6,16 +6,17 @@ using System.Windows.Forms;
 
 sealed class FormAjustes : VentanaLinde {
     readonly Action<Ajustes> guardar;
-    readonly CheckBox atajo = new CasillaLinde { Text = "Activar &Win + Alt + A", AutoSize = true };
-    readonly CheckBox orden = new CasillaLinde { Text = "Recordar el &orden de las ventanas por escritorio", AutoSize = true };
-    readonly CheckBox monitores = new CasillaLinde { Text = "Recuperar la &posición al reconectar pantallas", AutoSize = true };
-    readonly CheckBox colocar = new CasillaLinde { Text = "Colocar las ventanas al &abrirse donde estaban", AutoSize = true };
-    readonly CheckBox todas = new CasillaLinde { Text = "Recuperar también las ventanas &sin anclar", AutoSize = true };
-    readonly CheckBox inicio = new CasillaLinde { Text = "Iniciar Linde al &entrar en Windows", AutoSize = true };
-    readonly Button aplicar = Boton("&Guardar cambios", true);
-    readonly Button buscar = Boton("&Buscar actualización");
+    readonly CheckBox atajo = new CasillaLinde { Text = Textos.AjustesAtajo, AutoSize = true };
+    readonly CheckBox orden = new CasillaLinde { Text = Textos.AjustesOrden, AutoSize = true };
+    readonly CheckBox monitores = new CasillaLinde { Text = Textos.AjustesMonitores, AutoSize = true };
+    readonly CheckBox colocar = new CasillaLinde { Text = Textos.AjustesColocar, AutoSize = true };
+    readonly CheckBox todas = new CasillaLinde { Text = Textos.AjustesTodas, AutoSize = true };
+    readonly CheckBox inicio = new CasillaLinde { Text = Textos.AjustesInicio, AutoSize = true };
+    readonly ComboBox idioma = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Width = 260 };
+    readonly Button aplicar = Boton(Textos.AjustesGuardar, true);
+    readonly Button buscar = Boton(Textos.AjustesBuscar);
     readonly Label aviso = new Label { Tag = "secundario", AutoSize = true, Visible = false, Margin = new Padding(3, 0, 3, 9) };
-    readonly Label versionRotulo = new Label { Text = "Versión instalada", Tag = "secundario", AutoSize = true, Margin = new Padding(0, 0, 6, 0) };
+    readonly Label versionRotulo = new Label { Text = Textos.AjustesVersion, Tag = "secundario", AutoSize = true, Margin = new Padding(0, 0, 6, 0) };
     readonly Label versionNumero = new Label { AutoSize = true, Margin = new Padding(0) };
     readonly Label estado = new Label {
         Tag = "secundario", AutoSize = true, Visible = false, UseMnemonic = false, Margin = new Padding(3, 0, 3, 8)
@@ -27,13 +28,13 @@ sealed class FormAjustes : VentanaLinde {
 
     public FormAjustes(Ajustes ajustes, Action<Ajustes> guardar) {
         this.guardar = guardar;
-        Text = "Ajustes de Linde";
+        Text = Textos.AjustesTitulo;
         Font = texto;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        ClientSize = new Size(600, 645);
-        MinimumSize = new Size(560, 680);
+        ClientSize = new Size(600, 700);
+        MinimumSize = new Size(560, 735);
         MaximizeBox = false;
         MinimizeBox = false;
 
@@ -50,7 +51,7 @@ sealed class FormAjustes : VentanaLinde {
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         cuerpo.Controls.Add(new Label {
-            Text = "Comportamiento", AutoSize = true, Font = titulo, Margin = new Padding(3, 0, 3, 12)
+            Text = Textos.AjustesComportamiento, AutoSize = true, Font = titulo, Margin = new Padding(3, 0, 3, 12)
         }, 0, 0);
         cuerpo.Controls.Add(new Panel { Height = 1, Dock = DockStyle.Fill, Tag = "linea",
             Margin = new Padding(3, 0, 3, 14) }, 0, 1);
@@ -70,7 +71,7 @@ sealed class FormAjustes : VentanaLinde {
 
         versionNumero.Font = versionFuente;
         versionNumero.Text = Actualizaciones.VersionActual();
-        buscar.AccessibleDescription = "Comprueba si hay una versión nueva de Linde y la instala.";
+        buscar.AccessibleDescription = Textos.AjustesBuscarAyuda;
         buscar.Click += delegate { BuscarActualizacion(); };
 
         Mostrar(ajustes);
@@ -78,7 +79,8 @@ sealed class FormAjustes : VentanaLinde {
             aviso.Visible = false;
             aplicar.Enabled = atajo.Checked != ajustes.Atajo || orden.Checked != ajustes.Orden ||
                 monitores.Checked != ajustes.Monitores || colocar.Checked != ajustes.Colocar ||
-                todas.Checked != ajustes.Todas || inicio.Checked != ajustes.Inicio;
+                todas.Checked != ajustes.Todas || inicio.Checked != ajustes.Inicio ||
+                IdiomaElegido() != (ajustes.Idioma ?? "");
             todas.Enabled = monitores.Checked;
         };
         atajo.CheckedChanged += cambio;
@@ -87,6 +89,7 @@ sealed class FormAjustes : VentanaLinde {
         colocar.CheckedChanged += cambio;
         todas.CheckedChanged += cambio;
         inicio.CheckedChanged += cambio;
+        idioma.SelectedIndexChanged += cambio;
         cambio(this, EventArgs.Empty);
         aplicar.Click += delegate { Guardar(); };
         AcceptButton = aplicar;
@@ -94,14 +97,24 @@ sealed class FormAjustes : VentanaLinde {
     }
 
     TableLayoutPanel Opciones() {
-        var opciones = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 12 };
+        var opciones = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 13 };
         opciones.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AgregarOpcion(opciones, atajo, "Ancla o suelta la ventana activa con el atajo de Linde.", 0);
-        AgregarOpcion(opciones, orden, "Recupera qué ventana quedaba delante al volver a un escritorio.", 2);
-        AgregarOpcion(opciones, monitores, "Recoloca las ventanas ancladas cuando vuelven sus pantallas.", 4);
-        AgregarOpcion(opciones, colocar, "Al reabrir un programa, devuelve sus ventanas a su sitio y a su escritorio virtual.", 6);
-        AgregarOpcion(opciones, todas, "Incluye el resto de ventanas. Cierra antes PersistentWindows para que no actúen los dos.", 8);
-        AgregarOpcion(opciones, inicio, "Abre Linde en segundo plano cada vez que inicias sesión.", 10);
+        // "" follows Windows; the rest are the languages Linde is written in, each under its own name.
+        idioma.Items.Add(new OpcionIdioma("", Textos.IdiomaAutomatico));
+        foreach (var i in Textos.Idiomas) idioma.Items.Add(new OpcionIdioma(i.Codigo, i.Nombre));
+        idioma.AccessibleName = Textos.AjustesIdioma;
+        var filaIdioma = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(3, 4, 3, 0) };
+        filaIdioma.Controls.Add(new Label { Text = Textos.AjustesIdioma, AutoSize = true, Margin = new Padding(0, 6, 8, 0) });
+        idioma.Margin = new Padding(0);
+        filaIdioma.Controls.Add(idioma);
+        opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        opciones.Controls.Add(filaIdioma, 0, 12);
+        AgregarOpcion(opciones, atajo, Textos.AjustesAtajoAyuda, 0);
+        AgregarOpcion(opciones, orden, Textos.AjustesOrdenAyuda, 2);
+        AgregarOpcion(opciones, monitores, Textos.AjustesMonitoresAyuda, 4);
+        AgregarOpcion(opciones, colocar, Textos.AjustesColocarAyuda, 6);
+        AgregarOpcion(opciones, todas, Textos.AjustesTodasAyuda, 8);
+        AgregarOpcion(opciones, inicio, Textos.AjustesInicioAyuda, 10);
         return opciones;
     }
 
@@ -118,9 +131,10 @@ sealed class FormAjustes : VentanaLinde {
     }
 
     TableLayoutPanel Acciones() {
-        var volver = Boton("Restaurar &valores");
-        volver.Click += delegate { Mostrar(new Ajustes { Inicio = inicio.Checked }); };   // starting with Windows is not a behaviour default
-        var cancelar = Boton("Cancelar");
+        var volver = Boton(Textos.AjustesRestaurar);
+        // Starting with Windows and the language are not behaviour defaults.
+        volver.Click += delegate { Mostrar(new Ajustes { Inicio = inicio.Checked, Idioma = IdiomaElegido() }); };
+        var cancelar = Boton(Textos.AjustesCancelar);
         cancelar.DialogResult = DialogResult.Cancel;
         CancelButton = cancelar;
         var acciones = new TableLayoutPanel {
@@ -159,7 +173,20 @@ sealed class FormAjustes : VentanaLinde {
         return fila;
     }
 
+    sealed class OpcionIdioma {
+        public readonly string Codigo, Nombre;
+        public OpcionIdioma(string codigo, string nombre) { Codigo = codigo; Nombre = nombre; }
+        public override string ToString() { return Nombre; }
+    }
+
+    string IdiomaElegido() {
+        var opcion = idioma.SelectedItem as OpcionIdioma;
+        return opcion == null ? "" : opcion.Codigo;
+    }
+
     void Mostrar(Ajustes ajustes) {
+        idioma.SelectedIndex = 0;
+        foreach (OpcionIdioma o in idioma.Items) if (o.Codigo == (ajustes.Idioma ?? "")) idioma.SelectedItem = o;
         atajo.Checked = ajustes.Atajo;
         orden.Checked = ajustes.Orden;
         monitores.Checked = ajustes.Monitores;
@@ -171,7 +198,7 @@ sealed class FormAjustes : VentanaLinde {
     void Guardar() {
         try {
             guardar(new Ajustes { Atajo = atajo.Checked, Orden = orden.Checked, Monitores = monitores.Checked,
-                Colocar = colocar.Checked, Todas = todas.Checked, Inicio = inicio.Checked });
+                Colocar = colocar.Checked, Todas = todas.Checked, Inicio = inicio.Checked, Idioma = IdiomaElegido() });
             DialogResult = DialogResult.OK;
             Close();
         } catch (Exception ex) {
@@ -187,7 +214,7 @@ sealed class FormAjustes : VentanaLinde {
         comprobando = true;
         buscar.Enabled = false;
         TemaLinde.Boton(buscar);
-        Estado("Comprobando si hay una versión nueva…");
+        Estado(Textos.AjustesComprobando);
         string actual = Actualizaciones.VersionActual();
         var hilo = new Thread(delegate() {
             var resultado = Actualizaciones.Comprobar(actual);
@@ -200,36 +227,36 @@ sealed class FormAjustes : VentanaLinde {
     void ComprobacionTerminada(Actualizaciones.Resultado resultado) {
         if (resultado.Fallo != null) {
             Principal.Log("Actualizaciones: " + resultado.Fallo);
-            Estado("No se pudo comprobar: " + resultado.Fallo);
+            Estado(Textos.AjustesNoComprobar(resultado.Fallo));
             Terminar();
             return;
         }
         if (resultado.Nueva == null) {
-            Estado("Ya tienes la última versión (" + resultado.VersionActual + ").");
+            Estado(Textos.AjustesUltima(resultado.VersionActual));
             Terminar();
             return;
         }
         Principal.Log("Actualizaciones: se ofrece la " + resultado.Nueva.Version + " (instalada " + resultado.VersionActual + ").");
         if (!PanelAnclajes.PreguntarActualizacion(resultado.Nueva.Version, resultado.VersionActual)) {
             Principal.Log("Actualizaciones: se pospone la " + resultado.Nueva.Version + ".");
-            Estado("Actualización pospuesta.");
+            Estado(Textos.AjustesPospuesta);
             Terminar();
             return;
         }
         if (!Actualizaciones.Instalada(Path.GetDirectoryName(Application.ExecutablePath))) {
             // A portable copy has nothing to update in place: the release page explains it.
-            Estado("Esta copia no se instaló con el instalador: abriendo la página de Linde " + resultado.Nueva.Version + "…");
+            Estado(Textos.AjustesPortable(resultado.Nueva.Version));
             try {
                 Actualizaciones.Navegador("https://github.com/" + Actualizaciones.Repo + "/releases/tag/" +
                     Uri.EscapeDataString(resultado.Nueva.Etiqueta));
             } catch (Exception ex) {
                 Principal.Log("Actualizaciones: no se pudo abrir la página: " + ex.Message);
-                Estado("No se pudo abrir la página: " + ex.Message);
+                Estado(Textos.AjustesNoAbrir(ex.Message));
             }
             Terminar();
             return;
         }
-        Estado("Descargando Linde " + resultado.Nueva.Version + "…");
+        Estado(Textos.AjustesDescargando(resultado.Nueva.Version));
         DescargarActualizacion(resultado.Nueva);
     }
 
@@ -248,18 +275,18 @@ sealed class FormAjustes : VentanaLinde {
     void DescargaTerminada(Actualizaciones.Manifiesto manifiesto, string ruta, string fallo) {
         if (fallo != null) {
             Principal.Log("Actualizaciones: " + fallo);
-            Estado("No se pudo descargar: " + fallo);
+            Estado(Textos.AjustesNoDescargar(fallo));
             Terminar();
             return;
         }
-        Estado("Instalando Linde " + manifiesto.Version + "… Linde se cerrará.");
+        Estado(Textos.AjustesInstalando(manifiesto.Version));
         try {
             Actualizaciones.Instalar(manifiesto, ruta);
             Principal.Log("Actualizaciones: se lanza el instalador de la " + manifiesto.Version + " desde Ajustes.");
             Application.Exit();
         } catch (Exception ex) {
             Principal.Log("Actualizaciones: " + ex.Message);
-            Estado("No se pudo instalar: " + ex.Message);
+            Estado(Textos.AjustesNoInstalar(ex.Message));
             Terminar();
         }
     }

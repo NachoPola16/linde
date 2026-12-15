@@ -16,6 +16,18 @@ class VentanaLinde : Form {
     const int Minimizar = 8, Maximizar = 9, Cerrar = 20;       // HTMINBUTTON, HTMAXBUTTON, HTCLOSE
     int encima, apretado;
 
+    // Every dialog wears Linde's own icon, never the default one of the framework.
+    static Icon marcaLinde;
+    static Icon MarcaLinde() {
+        if (marcaLinde == null) {
+            try { marcaLinde = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch (Exception) { marcaLinde = SystemIcons.Application; }
+        }
+        return marcaLinde;
+    }
+
+    public VentanaLinde() { Icon = MarcaLinde(); }
+
     protected bool BarraPropia { get { return !SystemInformation.HighContrast; } }
 
     int Escalar(int valor) {

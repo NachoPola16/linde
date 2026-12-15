@@ -17,7 +17,7 @@ try {
     $codigo = Join-Path $pruebasDir 'Pruebas.cs'
     $exe = Join-Path $pruebasDir 'Pruebas.exe'
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    $fuentes = 'Linde.cs','Escritorios.cs','Reglas.cs','Rutas.cs','Disposicion.cs','AtajoEscritorios.cs','VentanaLinde.cs','Ajustes.cs','ControlesLinde.cs','FormAjustes.cs','PanelAnclajes.cs','Actualizaciones.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $fuentes = 'Linde.cs','Escritorios.cs','Reglas.cs','Rutas.cs','Disposicion.cs','AtajoEscritorios.cs','VentanaLinde.cs','Ajustes.cs','ControlesLinde.cs','FormAjustes.cs','PanelAnclajes.cs','Actualizaciones.cs','Textos.cs','Textos.Ajustes.cs','Textos.Panel.cs','Textos.Residente.cs','Textos.Reglas.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
     $fuentes += $codigo
     $fuentePruebas = @"
 using System;
@@ -40,7 +40,7 @@ static class Pruebas {
         public readonly IntPtr Handle;
 
         public ProcesoVentana(string titulo) {
-            var info = new ProcessStartInfo(typeof(Pruebas).Assembly.Location, "--ventana " + titulo) {
+            var info = new ProcessStartInfo(typeof(Pruebas).Assembly.Location, "--ventana \"" + titulo + "\"") {
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true
@@ -722,6 +722,57 @@ static class Pruebas {
                 }
                 File.Delete(reparto);
             }
+
+            // A window that opens with a title nobody saved must not raise a question nor take a place that is not its own.
+            string nueva = Path.ChangeExtension(ruta, ".nueva.xml");
+            if (File.Exists(nueva)) File.Delete(nueva);
+            string firmaNueva = Pantallas.Firma(reales);
+            using (var viva = new ProcesoVentana("Alfa")) {
+                using (var delta = new ProcesoVentana("Delta")) {
+                    Nat.SetWindowPos(delta.Handle, IntPtr.Zero, 200, 220, 400, 250, 0x14);
+                    Nat.SetWindowPos(viva.Handle, IntPtr.Zero, 700, 220, 400, 250, 0x14);
+                    Thread.Sleep(150);
+                    disposicion.Guardar(nueva, firmaNueva);
+                    using (var otraNueva = new ProcesoVentana("Gamma")) {
+                        // Delta and Alfa are open and keep their own places: nothing is left for Gamma.
+                        Verificar(disposicion.Candidatas(nueva, firmaNueva, otraNueva.Handle).Count == 0,
+                            "una ventana con un titulo nuevo no recibe los sitios de ventanas que siguen abiertas");
+                    }
+                }
+                Thread.Sleep(200);
+                using (var recien = new ProcesoVentana("Gamma")) {
+                    disposicion.InicioDe = delegate(uint pid) { return DateTime.Now; };
+                    var libres = disposicion.Candidatas(nueva, firmaNueva, recien.Handle);
+                    Verificar(libres.Count == 1 && libres[0].Titulo == "Delta",
+                        "una app que acaba de arrancar recibe el unico sitio libre aunque cambie el titulo");
+                    disposicion.InicioDe = delegate(uint pid) { return DateTime.Now.AddMinutes(-10); };
+                    Verificar(disposicion.Candidatas(nueva, firmaNueva, recien.Handle).Count == 0,
+                        "una ventana nueva de una app que lleva tiempo abierta no recibe un sitio por descarte");
+                    disposicion.InicioDe = delegate(uint pid) { return null; };
+                    Verificar(disposicion.Candidatas(nueva, firmaNueva, recien.Handle).Count == 0,
+                        "sin saber cuando arranco la app no se adivina");
+                }
+            }
+            File.Delete(nueva);
+
+            // The first segment of an editor title is the open file: the folder and the app name still tell it.
+            using (var editor = new ProcesoVentana("a.cs - proj - Editor")) {
+                Nat.SetWindowPos(editor.Handle, IntPtr.Zero, 300, 300, 400, 250, 0x14);
+                Thread.Sleep(150);
+                disposicion.Guardar(nueva, firmaNueva);
+            }
+            Thread.Sleep(200);
+            disposicion.InicioDe = delegate(uint pid) { return DateTime.Now.AddMinutes(-10); };
+            using (var otroArchivo = new ProcesoVentana("b.cs - proj - Editor")) {
+                var eq = disposicion.Candidatas(nueva, firmaNueva, otroArchivo.Handle);
+                Verificar(eq.Count == 1 && eq[0].Titulo == "a.cs - proj - Editor",
+                    "el mismo titulo salvo el primer segmento encuentra su sitio");
+                using (var hermana = new ProcesoVentana("c.cs - proj - Editor")) {
+                    Verificar(disposicion.Candidatas(nueva, firmaNueva, otroArchivo.Handle).Count == 0,
+                        "otra ventana abierta de la misma carpeta ya cubre ese sitio");
+                }
+            }
+            File.Delete(nueva);
         }
         Console.WriteLine("OK window positions");
     }
@@ -829,6 +880,24 @@ static class Pruebas {
         Console.WriteLine("OK updates");
     }
 
+    static void Idiomas() {
+        var vacios = Textos.Vacios();
+        Verificar(vacios.Count == 0, "todos los textos existen en los ocho idiomas: " + string.Join(", ", vacios.ToArray()));
+        Verificar(Textos.Resolver("de", "es") == "de", "la eleccion guardada manda");
+        Verificar(Textos.Resolver("", "fr") == "fr", "sin eleccion se usa el idioma de Windows");
+        Verificar(Textos.Resolver("xx", "yy") == "en", "un idioma desconocido cae al ingles");
+        Textos.Fijar("en");
+        string ingles = Textos.MenuSalir;
+        Textos.Fijar("es");
+        Verificar(Textos.MenuSalir == "Salir" && ingles != "Salir", "el idioma cambia los textos");
+        string ruta = Path.Combine(Path.GetTempPath(), "linde-idioma-" + Guid.NewGuid().ToString("N") + ".xml");
+        try {
+            new Ajustes { Idioma = "ja" }.Guardar(ruta);
+            Verificar(Ajustes.Cargar(ruta).Idioma == "ja", "el idioma se guarda en los ajustes");
+        } finally { if (File.Exists(ruta)) File.Delete(ruta); }
+        Console.WriteLine("OK languages");
+    }
+
     [STAThread]
     static int Main(string[] args) {
         if (args.Length != 0 && args[0] == "--ventana") {
@@ -839,6 +908,8 @@ static class Pruebas {
             return 0;
         }
         try {
+            Textos.Fijar("es");   // the checks below read the Spanish texts
+            Idiomas();
             if (args.Length > 1 && args[1] == "--escritorios") OrdenPorEscritorio();
             using (var escritorios = new Escritorios()) {
                 PersistenciaYAmbiguedad(escritorios, Path.Combine(args[0], "persistencia.xml"));

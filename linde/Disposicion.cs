@@ -380,7 +380,38 @@ sealed class Disposicion {
         return movidas;
     }
 
-    // Saved places a window opening now could take, leaving out the ones another live window already took.
+    // A program that reopens windows is recognised, at the latest, this long after it started.
+    public static readonly TimeSpan VentanaDeReapertura = TimeSpan.FromSeconds(60);
+    // When a process started; tests replace it. null when unknown.
+    public Func<uint, DateTime?> InicioDe = InicioProceso;
+
+    [DllImport("kernel32.dll")]
+    static extern bool GetProcessTimes(IntPtr h, out long creacion, out long salida, out long nucleo, out long usuario);
+
+    static DateTime? InicioProceso(uint pid) {
+        IntPtr proceso = OpenProcess(0x1000, false, pid);
+        if (proceso == IntPtr.Zero) return null;
+        try {
+            long creacion, salida, nucleo, usuario;
+            if (!GetProcessTimes(proceso, out creacion, out salida, out nucleo, out usuario)) return null;
+            return DateTime.FromFileTime(creacion);
+        } catch (Exception) { return null; }
+        finally { CloseHandle(proceso); }
+    }
+
+    // The title without its first segment ("file - folder - App" -> "folder - App"): in editors and office programs
+    // the first segment is whatever file is open, which changes while the folder or document set stays.
+    static string TituloBase(string titulo) {
+        string[] partes = titulo.Split(new[] { " - ", " — " }, StringSplitOptions.None);
+        return partes.Length >= 3 ? string.Join(" - ", partes, 1, partes.Length - 1) : titulo;
+    }
+
+    // Saved places a window opening now could take. Only a real match is offered:
+    //  1. the same title (several of them is a real ambiguity, and the caller asks);
+    //  2. the same title apart from its first segment, unless other open windows already account for those places;
+    //  3. no title matches: the program's only free place, and only when the program has just started
+    //     (it is reopening its windows, not opening a new one). Never more than one.
+    // Places another window already took are left out.
     public List<Sitio> Candidatas(string ruta, string firma, IntPtr h) {
         var candidatas = new List<Sitio>();
         if (!Nat.IsWindow(h) || !Elegible(h)) return candidatas;
@@ -390,15 +421,40 @@ sealed class Disposicion {
         Nat.GetWindowThreadProcessId(h, out pid);
         string exe = Exe(pid), clase = Clase(h), titulo = Titulo(h);
         var iguales = guardadas.FindAll(s => s.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase) && s.Clase == clase);
-        var mismoTitulo = iguales.FindAll(s => s.Titulo == titulo);   // the title only tells identical programs apart
-        if (mismoTitulo.Count > 0) iguales = mismoTitulo;
         foreach (string clave in new List<string>(duenios.Keys))
             if (!Nat.IsWindow(new IntPtr(duenios[clave]))) duenios.Remove(clave);
-        foreach (var s in iguales) {
+        var libres = iguales.FindAll(delegate(Sitio s) {
             long dueno;
-            if (duenios.TryGetValue(Clave(s), out dueno) && dueno != h.ToInt64()) continue;
-            candidatas.Add(s);
+            return !(duenios.TryGetValue(Clave(s), out dueno) && dueno != h.ToInt64());
+        });
+        if (libres.Count == 0) return candidatas;
+
+        var exacta = libres.FindAll(s => s.Titulo == titulo);
+        if (exacta.Count > 0) return exacta;
+
+        // The other open windows of the same program, by title.
+        var otros = new List<string>();
+        foreach (IntPtr w in Ventanas(delegate(IntPtr x) { return x != h; })) {
+            uint p;
+            Nat.GetWindowThreadProcessId(w, out p);
+            if (Clase(w) == clase && Exe(p).Equals(exe, StringComparison.OrdinalIgnoreCase)) otros.Add(Titulo(w));
         }
+        // A place whose title is exactly that of another open window belongs to that window.
+        libres = libres.FindAll(s => !otros.Contains(s.Titulo));
+        if (libres.Count == 0) return candidatas;
+
+        string baseTitulo = TituloBase(titulo);
+        var equivalentes = libres.FindAll(s => TituloBase(s.Titulo) == baseTitulo);
+        if (equivalentes.Count > 0) {
+            int ocupadas = otros.FindAll(t => TituloBase(t) == baseTitulo).Count;
+            if (ocupadas >= equivalentes.Count) return candidatas;
+            return equivalentes;
+        }
+
+        if (libres.Count != 1) return candidatas;
+        DateTime? inicio = InicioDe(pid);
+        if (inicio == null || DateTime.Now - inicio.Value > VentanaDeReapertura) return candidatas;
+        candidatas.Add(libres[0]);
         return candidatas;
     }
 

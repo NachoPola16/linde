@@ -5,7 +5,7 @@
 [Setup]
 AppId={{AA6623C3-22F9-4AB8-A57E-60835F1F7DCE}
 AppName=Linde
-AppVersion=1.5.0
+AppVersion=1.6.0
 AppPublisher=NachoPola16
 DefaultDirName={localappdata}\Programs\Linde
 ; The first releases installed into a folder with the previous name.
@@ -21,16 +21,32 @@ OutputBaseFilename=Linde-Setup-x64
 Compression=lzma2
 WizardStyle=modern
 SetupMutex=LindeSetup
+ShowLanguageDialog=auto
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [CustomMessages]
 spanish.StartupTask=Iniciar Linde al entrar en Windows
 english.StartupTask=Start Linde when signing in
+german.StartupTask=Linde beim Anmelden bei Windows starten
+french.StartupTask=Lancer Linde à l'ouverture de session Windows
+brazilianportuguese.StartupTask=Iniciar o Linde ao entrar no Windows
+italian.StartupTask=Avvia Linde all'accesso a Windows
+japanese.StartupTask=Windows にサインインしたときに Linde を起動する
 spanish.LaunchApp=Abrir Linde
 english.LaunchApp=Open Linde
+german.LaunchApp=Linde öffnen
+french.LaunchApp=Ouvrir Linde
+brazilianportuguese.LaunchApp=Abrir o Linde
+italian.LaunchApp=Apri Linde
+japanese.LaunchApp=Linde を開く
 
 [Tasks]
 Name: "startup"; Description: "{cm:StartupTask}"

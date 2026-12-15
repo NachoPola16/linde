@@ -1,6 +1,12 @@
 # Restoring a whole desktop layout
 
-Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start.
+Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new.
+
+## 1.6.0 — Languages, and no question for a new window
+
+- **Languages**: German, English, Spanish, French, Italian, Brazilian Portuguese, Japanese and Simplified Chinese, chosen in Settings (default: the language of Windows). All texts live in `Textos*.cs` (same design as Aldune: every language side by side, English as fallback); the log stays in Spanish. The installer offers the same languages except Chinese, which Inno Setup does not ship.
+- **Placing a window as its app opens it** no longer offers every saved place of the program when the title matches none. A saved place is offered only for the same title, for the same title apart from its first segment (the open file in an editor), or, when nothing matches, for the program's only free place and only within a minute of the program starting. Places of windows that are still open are never offered, so a new VS Code window no longer raises the "Colocar la ventana" question. A window whose title arrives late is looked at again after 2.5 s (this retry never placed anything before).
+- Every dialog now carries Linde's icon instead of the framework default.
 
 ## 1.5.0 — Virtual desktops across a restart
 
@@ -31,7 +37,6 @@ On Windows 11 build 26300 (26H2) the virtual desktops keep their names between r
 
 ## Smaller pending items
 
-- The panel is Spanish only.
 - Error message boxes still use the standard Windows style.
 
 ## When to switch

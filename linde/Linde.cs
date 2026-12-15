@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -103,7 +103,7 @@ class Principal : Form {
     sealed class Colocacion {
         public IntPtr H;
         public DateTime Cuando;
-        public int Intento;                       // 0 first look, 1 confirmation once the app has finished
+        public int Intento;                       // 0 first look, 1 confirmation once the app has finished, 2 second look for a title that was not there yet
         public Disposicion.Sitio Elegida;
     }
     readonly List<Colocacion> cola = new List<Colocacion>();
@@ -145,6 +145,7 @@ class Principal : Form {
         disposicion.MoverAEscritorio = escritorios.Mover;
         disposicion.MoverEscritorio = delegate(IntPtr ventana) { return gestor == null || !gestor.Activas.Contains(ventana); };
         ajustes = Ajustes.Cargar(Rutas.Ajustes);
+        Textos.Fijar(ajustes.Idioma);
         InicioWindows.Actualizar();
         bandeja = new Bandeja(gestor, escritorios, ajustes, GuardarAjustes);
         bandeja.Disposicion(GuardarDisposicion, RestaurarDisposicion);
@@ -170,7 +171,7 @@ class Principal : Form {
     void GuardarAjustes(Ajustes nuevos) {
         bool inicioAnterior = ajustes.Inicio;
         if (nuevos.Inicio != inicioAnterior && InicioWindows.Establecer(nuevos.Inicio) != nuevos.Inicio)
-            throw new InvalidOperationException("Windows no ha permitido cambiar el inicio con Windows.");
+            throw new InvalidOperationException(Textos.ResidenteInicioNoPermitido);
         try { nuevos.Guardar(Rutas.Ajustes); }   // if this throws, nothing changes
         catch { if (nuevos.Inicio != inicioAnterior) InicioWindows.Establecer(inicioAnterior); throw; }
         ajustes.Inicio = nuevos.Inicio;
@@ -179,6 +180,8 @@ class Principal : Form {
         ajustes.Monitores = nuevos.Monitores;
         ajustes.Colocar = nuevos.Colocar;
         ajustes.Todas = nuevos.Todas;
+        ajustes.Idioma = nuevos.Idioma;
+        Textos.Fijar(ajustes.Idioma);
         AplicarAjustes();
     }
 
@@ -305,7 +308,7 @@ class Principal : Form {
         if (!Disposicion.Elegible(h)) {
             // Still being built (no title yet), or hidden by its own app: one more look shortly.
             if (c.Intento == 0 && !Nat.IsIconic(h)) {
-                cola.Add(new Colocacion { H = h, Cuando = DateTime.Now.AddMilliseconds(2500), Intento = 1 });
+                cola.Add(new Colocacion { H = h, Cuando = DateTime.Now.AddMilliseconds(2500), Intento = 2 });
                 return;
             }
             atendidas.Add(atender);
@@ -319,7 +322,13 @@ class Principal : Form {
             return;
         }
         var candidatas = disposicion.Candidatas(Rutas.Disposicion, Firma(), h);
-        if (candidatas.Count == 0) { atendidas.Add(atender); return; }
+        if (candidatas.Count == 0) {
+            // Many apps show a placeholder title first and set the real one a moment later: look once more.
+            if (c.Intento == 0)
+                cola.Add(new Colocacion { H = h, Cuando = DateTime.Now.AddMilliseconds(2500), Intento = 2 });
+            else atendidas.Add(atender);
+            return;
+        }
         var elegida = candidatas[0];
         if (candidatas.Count > 1) {
             int indice = PanelAnclajes.PreguntarSitio(candidatas, NombreEscritorio);
@@ -392,8 +401,8 @@ class Principal : Form {
     string NombreEscritorio(Guid id) {
         try {
             string nombre;
-            return escritorios.Lista().TryGetValue(id, out nombre) ? nombre : "un escritorio que ya no existe";
-        } catch (Exception) { return "su escritorio"; }
+            return escritorios.Lista().TryGetValue(id, out nombre) ? nombre : Textos.ResidenteEscritorioDesaparecido;
+        } catch (Exception) { return Textos.ResidenteSuEscritorio; }
     }
 
     void InitCom() {
@@ -525,13 +534,13 @@ class Principal : Form {
     public string GuardarDisposicion() {
         int total = disposicion.Guardar(Rutas.Disposicion, Firma());
         Log("Disposicion guardada: " + total + " ventanas.");
-        return "Disposición guardada: " + total + " ventanas.";
+        return Textos.DisposicionGuardada(total);
     }
 
     public string RestaurarDisposicion() {
         int movidas = disposicion.RestaurarGuardada(Rutas.Disposicion, Firma());
         Log("Disposicion restaurada: " + movidas + " ventanas movidas.");
-        return movidas < 0 ? "No hay una disposición guardada para estos monitores." : "Ventanas recolocadas: " + movidas + ".";
+        return movidas < 0 ? Textos.DisposicionNoHay : Textos.DisposicionRecolocadas(movidas);
     }
 
     // One check a day, off the UI thread and after the start has settled.
@@ -567,12 +576,12 @@ class Principal : Form {
         comprobando = false;
         if (resultado.Fallo != null) {
             Log("Actualizaciones: " + resultado.Fallo);
-            if (manual) bandeja.Aviso("No se pudo comprobar: " + resultado.Fallo);
+            if (manual) bandeja.Aviso(Textos.ActualizacionesNoComprobada(resultado.Fallo));
             return;
         }
         if (resultado.Nueva == null) {
             Log("Actualizaciones: ya está la última versión (" + resultado.VersionActual + ").");
-            if (manual) bandeja.Aviso("Ya tienes la última versión (" + resultado.VersionActual + ").");
+            if (manual) bandeja.Aviso(Textos.ActualizacionesAlDia(resultado.VersionActual));
             return;
         }
         Log("Actualizaciones: se ofrece la " + resultado.Nueva.Version + " (instalada " + resultado.VersionActual + ").");
@@ -586,12 +595,12 @@ class Principal : Form {
     void DescargarActualizacion(Actualizaciones.Manifiesto manifiesto) {
         if (!Actualizaciones.Instalada(Path.GetDirectoryName(Application.ExecutablePath))) {
             // A portable folder has nothing to update in place: the release page explains it.
-            bandeja.Aviso("Esta copia de Linde no se instaló con el programa de instalación. Abriendo la página de la versión " + manifiesto.Version + "…");
+            bandeja.Aviso(Textos.ActualizacionesPortable(manifiesto.Version));
             try { Actualizaciones.Navegador("https://github.com/" + Actualizaciones.Repo + "/releases/tag/" + Uri.EscapeDataString(manifiesto.Etiqueta)); }
             catch (Exception ex) { Log("Actualizaciones: no se pudo abrir la página: " + ex.Message); }
             return;
         }
-        bandeja.Aviso("Descargando Linde " + manifiesto.Version + "…");
+        bandeja.Aviso(Textos.ActualizacionesDescargando(manifiesto.Version));
         comprobando = true;
         var hilo = new Thread(delegate() {
             string ruta = null, fallo = null;
@@ -608,7 +617,7 @@ class Principal : Form {
         comprobando = false;
         if (fallo != null) {
             Log("Actualizaciones: " + fallo);
-            bandeja.Aviso("No se pudo descargar: " + fallo);
+            bandeja.Aviso(Textos.ActualizacionesNoDescargada(fallo));
             return;
         }
         try {
@@ -617,7 +626,7 @@ class Principal : Form {
             Application.Exit();
         } catch (Exception ex) {
             Log("Actualizaciones: " + ex.Message);
-            bandeja.Aviso("No se pudo instalar: " + ex.Message);
+            bandeja.Aviso(Textos.ActualizacionesNoInstalada(ex.Message));
         }
     }
 
@@ -702,7 +711,7 @@ class Principal : Form {
             ventana = Oculta();
         }
         if (ventana == IntPtr.Zero) {
-            MessageBox.Show("Linde ya está iniciándose. Inténtalo de nuevo en unos segundos.",
+            MessageBox.Show(Textos.ResidenteIniciandose,
                 "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
@@ -714,20 +723,20 @@ class Principal : Form {
                 ruta = proceso.MainModule.FileName;
         } catch (Exception ex) {
             Log("No se pudo identificar la instancia activa: " + ex.Message);
-            MessageBox.Show("Linde ya está en marcha. Usa su icono junto al reloj de Windows.",
+            MessageBox.Show(Textos.ResidenteEnMarcha,
                 "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
         if (!string.Equals(ruta, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) {
-            MessageBox.Show("Ya se está ejecutando otra copia de Linde. Para abrir esta copia, usa «Salir» en el icono de la bandeja de Windows.",
+            MessageBox.Show(Textos.ResidenteOtraCopia,
                 "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 
         Nat.AllowSetForegroundWindow(pid);
         if (Nat.PostMessage(ventana, MsgAbrirPanel, IntPtr.Zero, IntPtr.Zero)) return true;
-        MessageBox.Show("No se pudo abrir el panel. Usa el icono de Linde junto al reloj de Windows.",
+        MessageBox.Show(Textos.ResidentePanelNoAbre,
             "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
         return false;
     }
@@ -770,7 +779,7 @@ class Principal : Form {
             } catch (Exception ex) {
                 Log("No se pudo abrir Linde: " + ex);
                 if (opcion == "--panel") {
-                    MessageBox.Show("No se pudo abrir Linde. Si usas la edición portable, extrae el ZIP en una carpeta donde puedas guardar archivos. Registro: " + LogPath + ".",
+                    MessageBox.Show(Textos.ResidenteNoAbrir(LogPath),
                         "Linde", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 return 9;

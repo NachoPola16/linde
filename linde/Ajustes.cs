@@ -8,6 +8,7 @@ sealed class Ajustes {
     public bool Atajo = true, Orden = true, Monitores = true;
     public bool Colocar = true;     // put a window where it was saved when its app opens it again
     public bool Todas;      // also record and recover windows that are not pinned
+    public string Idioma = "";   // code of the interface language; "" follows Windows
     public bool Inicio;     // start with Windows; lives in the registry (see InicioWindows), not in ajustes.xml
 
     public static Ajustes Cargar(string ruta) {
@@ -21,6 +22,7 @@ sealed class Ajustes {
             ajustes.Monitores = doc.DocumentElement.GetAttribute("monitores") != "false";
             ajustes.Colocar = doc.DocumentElement.GetAttribute("colocar") != "false";
             ajustes.Todas = doc.DocumentElement.GetAttribute("todas") == "true";
+            ajustes.Idioma = doc.DocumentElement.GetAttribute("idioma");
         } catch (Exception ex) { Principal.Log("No se pudieron leer los ajustes: " + ex.Message); }
         return ajustes;
     }
@@ -34,6 +36,7 @@ sealed class Ajustes {
         raiz.SetAttribute("monitores", XmlConvert.ToString(Monitores));
         raiz.SetAttribute("colocar", XmlConvert.ToString(Colocar));
         raiz.SetAttribute("todas", XmlConvert.ToString(Todas));
+        raiz.SetAttribute("idioma", Idioma ?? "");
         doc.AppendChild(raiz);
         string temporal = ruta + ".tmp";
         doc.Save(temporal);

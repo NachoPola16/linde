@@ -30,7 +30,7 @@ static class TemaLinde {
     public static void Pintar(Control control) {
         var etiqueta = control.Tag as string;
         control.BackColor = etiqueta == "linea" ? (SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(58, 70, 63)) :
-            control is ListBox || etiqueta == "superficie" ? Superficie : Fondo;
+            control is ListBox || control is ComboBox || etiqueta == "superficie" ? Superficie : Fondo;
         control.ForeColor = control is Label && etiqueta == "secundario" ? Secundario : Texto;
         foreach (Control hijo in control.Controls) Pintar(hijo);
         var casilla = control as CheckBox;
@@ -85,9 +85,7 @@ sealed class Bandeja : IDisposable {
         this.escritorios = escritorios;
         marca = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         menu.ShowImageMargin = false;
-        menu.Items.Add("Abrir Linde", null, delegate { Abrir(); });
-        menu.Items.Add("Ajustes…", null, delegate { Abrir(); panel.AbrirAjustes(); });
-        menu.Items.Add("Salir", null, delegate { Application.Exit(); });
+        ConstruirMenu();
         icono = new NotifyIcon {
             Icon = marca ?? SystemIcons.Application, Text = "Linde", ContextMenuStrip = menu, Visible = true
         };
@@ -97,14 +95,44 @@ sealed class Bandeja : IDisposable {
         };
     }
 
+    Func<string> guardarDisposicion, restaurarDisposicion;
+    Action buscarActualizaciones;
+
+    // The menu is built from the texts of the language in use, so it is rebuilt when the language changes.
+    void ConstruirMenu() {
+        menu.Items.Clear();
+        menu.Items.Add(Textos.MenuAbrir, null, delegate { Abrir(); });
+        menu.Items.Add(Textos.MenuAjustes, null, delegate { Abrir(); panel.AbrirAjustes(); });
+        if (guardarDisposicion != null) {
+            menu.Items.Add(new ToolStripMenuItem(Textos.MenuGuardarDisposicion, null, delegate { Avisar(guardarDisposicion); }));
+            menu.Items.Add(new ToolStripMenuItem(Textos.MenuRestaurarDisposicion, null, delegate { Avisar(restaurarDisposicion); }));
+        }
+        if (buscarActualizaciones != null)
+            menu.Items.Add(new ToolStripMenuItem(Textos.MenuBuscarActualizaciones, null, delegate { buscarActualizaciones(); }));
+        menu.Items.Add(Textos.MenuSalir, null, delegate { Application.Exit(); });
+        TemaLinde.Menu(menu);
+    }
+
     public void Disposicion(Func<string> guardar, Func<string> restaurar) {
-        int sitio = menu.Items.Count - 1;      // before "Salir"
-        menu.Items.Insert(sitio, new ToolStripMenuItem("Guardar disposición de ventanas", null, delegate { Avisar(guardar); }));
-        menu.Items.Insert(sitio + 1, new ToolStripMenuItem("Restaurar disposición guardada", null, delegate { Avisar(restaurar); }));
+        guardarDisposicion = guardar;
+        restaurarDisposicion = restaurar;
+        ConstruirMenu();
     }
 
     public void Actualizaciones(Action buscar) {
-        menu.Items.Insert(menu.Items.Count - 1, new ToolStripMenuItem("Buscar actualizaciones…", null, delegate { buscar(); }));
+        buscarActualizaciones = buscar;
+        ConstruirMenu();
+    }
+
+    // The language changed in Settings: new menu now, and the panel reopens in the new language.
+    void IdiomaCambiado() {
+        ConstruirMenu();
+        var vieja = panel;
+        if (vieja == null || vieja.IsDisposed) return;
+        panel = null;
+        vieja.Close();
+        vieja.Dispose();
+        Abrir();
     }
 
     public void Aviso(string mensaje) { icono.ShowBalloonTip(3000, "Linde", mensaje, ToolTipIcon.None); }
@@ -120,6 +148,7 @@ sealed class Bandeja : IDisposable {
         if (panel == null || panel.IsDisposed) {
             panel = new PanelAnclajes(gestor, escritorios, ajustes, guardarAjustes);
             panel.Icon = marca ?? SystemIcons.Application;
+            panel.IdiomaCambiado += IdiomaCambiado;
             panel.Show();
         } else {
             Guid actual = escritorios.Actual();
@@ -147,7 +176,7 @@ sealed class PanelAnclajes : VentanaLinde {
     readonly Escritorios escritorios;
     readonly ListBox reglas = new ListaVentanas {
         Dock = DockStyle.Fill, BackColor = TemaLinde.Superficie, BorderStyle = BorderStyle.None,
-        IntegralHeight = false, AccessibleName = "Ventanas ancladas"
+        IntegralHeight = false, AccessibleName = Textos.PanelVentanasAncladas
     };
     readonly ToolTip rotulo = new ToolTip();
     int filaRotulo = -1;
@@ -156,20 +185,20 @@ sealed class PanelAnclajes : VentanaLinde {
     };
     readonly Label vacio = new Label {
         Dock = DockStyle.Fill, Tag = "superficie", TextAlign = ContentAlignment.MiddleCenter,
-        Text = "Aquí aparecerán tus ventanas ancladas."
+        Text = Textos.PanelVacio
     };
-    readonly CheckBox todos = new CasillaLinde { Text = "&Todos los escritorios", AutoSize = true, Margin = new Padding(3, 2, 3, 10) };
+    readonly CheckBox todos = new CasillaLinde { Text = Textos.PanelTodosEscritorios, AutoSize = true, Margin = new Padding(3, 2, 3, 10) };
     readonly CheckedListBox lista = new ListaEscritorios {
         Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false, HorizontalScrollbar = true,
-        AccessibleName = "Escritorios seleccionados", BorderStyle = BorderStyle.None
+        AccessibleName = Textos.PanelEscritoriosSeleccionados, BorderStyle = BorderStyle.None
     };
-    readonly Button anclar = Boton("&Anclar ventana…", true);
-    readonly Button aplicar = Boton("&Guardar cambios", true);
-    readonly Button quitar = Boton("&Quitar anclaje");
-    readonly Button renombrar = Boton("&Renombrar…");
-    readonly Button vincular = Boton("&Elegir ventana…");
+    readonly Button anclar = Boton(Textos.PanelAnclarVentana, true);
+    readonly Button aplicar = Boton(Textos.PanelGuardarCambios, true);
+    readonly Button quitar = Boton(Textos.PanelQuitarAnclaje);
+    readonly Button renombrar = Boton(Textos.PanelRenombrar);
+    readonly Button vincular = Boton(Textos.PanelElegirVentana);
     readonly Timer refresco = new Timer { Interval = 2000 };
-    readonly Button configurar = Boton("A&justes…");
+    readonly Button configurar = Boton(Textos.PanelAjustes);
     readonly Label ayuda = new Label { Tag = "secundario", AutoSize = true, Margin = new Padding(3, 13, 3, 3) };
     readonly Ajustes ajustes;
     readonly Action<Ajustes> guardarAjustes;
@@ -210,7 +239,7 @@ sealed class PanelAnclajes : VentanaLinde {
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         cuerpo.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        cuerpo.Controls.Add(new Label { Text = "Ventanas ancladas", Font = titulo, AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        cuerpo.Controls.Add(new Label { Text = Textos.PanelVentanasAncladas, Font = titulo, AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
         var cabeceraAcciones = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false };
         cabeceraAcciones.Controls.Add(configurar);
         cabeceraAcciones.Controls.Add(anclar);
@@ -218,8 +247,8 @@ sealed class PanelAnclajes : VentanaLinde {
         var separador = new Label { Height = 1, Dock = DockStyle.Fill, Margin = new Padding(3, 10, 3, 12), Tag = "linea" };
         cuerpo.Controls.Add(separador, 0, 1);
         cuerpo.SetColumnSpan(separador, 2);
-        cuerpo.Controls.Add(Cabecera("Ventanas"), 0, 2);
-        var cabeceraDetalle = Cabecera("Escritorios donde aparece");
+        cuerpo.Controls.Add(Cabecera(Textos.PanelCabeceraVentanas), 0, 2);
+        var cabeceraDetalle = Cabecera(Textos.PanelCabeceraEscritorios);
         cabeceraDetalle.Margin = new Padding(15, 2, 3, 9);
         cuerpo.Controls.Add(cabeceraDetalle, 1, 2);
         var lateral = new Panel { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0), Tag = "superficie" };
@@ -276,14 +305,15 @@ sealed class PanelAnclajes : VentanaLinde {
     }
 
     void MostrarAyuda() {
-        ayuda.Text = ajustes.Atajo ? "Win + Alt + A  ·  Anclar o soltar la ventana activa" :
-            "El atajo Win + Alt + A está desactivado";
+        ayuda.Text = ajustes.Atajo ? Textos.PanelAtajoActivo :
+            Textos.PanelAtajoDesactivado;
     }
 
     public void AbrirAjustes() {
         if (ajustando) return;
         ajustando = true;
         rotulo.Hide(reglas);
+        string idioma = Textos.Actual;
         try {
             using (var dialogo = new FormAjustes(ajustes, guardarAjustes)) {
                 dialogo.Icon = Icon;
@@ -291,7 +321,12 @@ sealed class PanelAnclajes : VentanaLinde {
             }
             MostrarAyuda();
         } finally { ajustando = false; }
+        // The panel's texts were written in the previous language: the tray reopens it (and Settings) in the new one.
+        if (idioma != Textos.Actual && IdiomaCambiado != null)
+            BeginInvoke(new Action(delegate { IdiomaCambiado(); }));
     }
+
+    public event Action IdiomaCambiado;
 
     Label Cabecera(string texto) {
         return new Label { Text = texto, AutoSize = true, Font = subtitulo, Margin = new Padding(3, 2, 3, 9) };
@@ -358,7 +393,7 @@ sealed class PanelAnclajes : VentanaLinde {
 
     static string Etiqueta(Regla regla) {
         string nombre = string.IsNullOrEmpty(regla.Alias) ? regla.Nombre : regla.Alias;
-        return regla.Ventana == IntPtr.Zero ? nombre + " (pendiente)" : nombre;
+        return regla.Ventana == IntPtr.Zero ? Textos.PanelPendiente(nombre) : nombre;
     }
 
     bool MismosEscritorios(Dictionary<Guid, string> nuevos) {
@@ -413,7 +448,7 @@ sealed class PanelAnclajes : VentanaLinde {
         vacio.Visible = !hayRegla;
         reglas.Visible = hayRegla;
         if (!hayRegla) {
-            estado.Text = avisoSelector ?? "Elige «Anclar ventana…» para añadir la primera.";
+            estado.Text = avisoSelector ?? Textos.PanelPrimera;
             aplicar.Enabled = false;
             return;
         }
@@ -423,11 +458,11 @@ sealed class PanelAnclajes : VentanaLinde {
         aplicar.Enabled = cambios && (todos.Checked || listaDisponible && ids.Count > 0);
         int existentes = seleccion.Escritorios.FindAll(disponibles.ContainsKey).Count;
         if (avisoSelector != null) estado.Text = avisoSelector;
-        else if (!listaDisponible) estado.Text = "Windows no ofrece la lista de escritorios ahora mismo.";
-        else if (seleccion.Escritorios.Count > 0 && existentes == 0) estado.Text = "Elige un escritorio para sustituir los que se eliminaron.";
-        else if (existentes < seleccion.Escritorios.Count) estado.Text = "Hay escritorios eliminados en la selección guardada.";
-        else if (cambios && (todos.Checked || ids.Count > 0)) estado.Text = "Cambios sin guardar";
-        else if (!todos.Checked && ids.Count == 0) estado.Text = "Selecciona al menos un escritorio.";
+        else if (!listaDisponible) estado.Text = Textos.PanelSinLista;
+        else if (seleccion.Escritorios.Count > 0 && existentes == 0) estado.Text = Textos.PanelSustituir;
+        else if (existentes < seleccion.Escritorios.Count) estado.Text = Textos.PanelEscritoriosEliminados;
+        else if (cambios && (todos.Checked || ids.Count > 0)) estado.Text = Textos.PanelCambiosSinGuardar;
+        else if (!todos.Checked && ids.Count == 0) estado.Text = Textos.PanelSeleccionaUno;
         else estado.Text = seleccion.Estado;
     }
 
@@ -438,7 +473,7 @@ sealed class PanelAnclajes : VentanaLinde {
             var actuales = escritorios.Lista();
             if (ids.Count == 0 || ids.Exists(id => !actuales.ContainsKey(id))) {
                 Refrescar();
-                MostrarError("Los escritorios han cambiado. Revisa la selección.");
+                MostrarError(Textos.PanelEscritoriosCambiaron);
                 return;
             }
         }
@@ -452,17 +487,17 @@ sealed class PanelAnclajes : VentanaLinde {
         try {
             var candidatas = nueva ? gestor.DisponiblesParaAnclar() : gestor.Candidatas(regla);
             if (candidatas.Count == 0) {
-                avisoSelector = nueva ? "Abre una ventana en este escritorio e inténtalo de nuevo." :
-                    "Abre la aplicación para poder vincular su ventana.";
+                avisoSelector = nueva ? Textos.PanelAbreVentana :
+                    Textos.PanelAbreAplicacion;
                 ActualizarControles();
                 return;
             }
-            using (var dialogo = new VentanaLinde { Text = nueva ? "Anclar ventana" : "Elegir ventana", StartPosition = FormStartPosition.CenterParent,
+            using (var dialogo = new VentanaLinde { Text = nueva ? Textos.PanelDialogoAnclar : Textos.PanelDialogoElegir, StartPosition = FormStartPosition.CenterParent,
                 ClientSize = new Size(520, 325), MinimumSize = new Size(400, 240), ShowInTaskbar = false,
                 AutoScaleMode = AutoScaleMode.Dpi, Font = cuerpoTexto, Icon = Icon }) {
                 var opciones = new ListaVentanas {
                     Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None,
-                    AccessibleName = nueva ? "Ventanas disponibles" : "Ventanas de " + regla.Nombre
+                    AccessibleName = nueva ? Textos.PanelVentanasDisponibles : Textos.PanelVentanasDe(regla.Nombre)
                 };
                 int ancho = 0;
                 foreach (var par in candidatas) opciones.Items.Add(new Opcion<IntPtr>(par.Key, par.Value));
@@ -470,9 +505,9 @@ sealed class PanelAnclajes : VentanaLinde {
                     ancho = Math.Max(ancho, TextRenderer.MeasureText(etiqueta, cuerpoTexto).Width);
                 opciones.HorizontalExtent = ancho + 22;
                 opciones.SelectedIndex = 0;
-                var aceptar = Boton(nueva ? "&Anclar" : "&Vincular", true);
+                var aceptar = Boton(nueva ? Textos.PanelBotonAnclar : Textos.PanelBotonVincular, true);
                 aceptar.DialogResult = DialogResult.OK;
-                var cancelar = Boton("&Cancelar");
+                var cancelar = Boton(Textos.PanelCancelar);
                 cancelar.DialogResult = DialogResult.Cancel;
                 var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill,
                     FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
@@ -484,7 +519,7 @@ sealed class PanelAnclajes : VentanaLinde {
                 contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                 contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                contenido.Controls.Add(Cabecera(nueva ? "Ventanas de este escritorio" : "Elige la ventana que quieres recuperar"), 0, 0);
+                contenido.Controls.Add(Cabecera(nueva ? Textos.PanelVentanasDeEsteEscritorio : Textos.PanelElegirRecuperar), 0, 0);
                 contenido.Controls.Add(opciones, 0, 1);
                 contenido.Controls.Add(acciones, 0, 2);
                 dialogo.Controls.Add(contenido);
@@ -510,27 +545,27 @@ sealed class PanelAnclajes : VentanaLinde {
         using (var fuente = new Font("Segoe UI", 10))
         using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
         using (var dialogo = new VentanaLinde {
-            Text = "Colocar la ventana", StartPosition = FormStartPosition.CenterScreen,
+            Text = Textos.ColocarTitulo, StartPosition = FormStartPosition.CenterScreen,
             ClientSize = new Size(560, 330), MinimumSize = new Size(420, 250), ShowInTaskbar = true,
             AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
         }) {
             var opciones = new ListaVentanas {
                 Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true,
-                BorderStyle = BorderStyle.None, AccessibleName = "Dónde estaba la ventana"
+                BorderStyle = BorderStyle.None, AccessibleName = Textos.ColocarDonde
             };
             int ancho = 0;
             foreach (var s in sitios) {
                 string etiqueta = "'" + s.Titulo + "' — " + s.L + ", " + s.T + "  " + s.W + "×" + s.H +
-                    (s.Maximizada ? " (maximizada)" : "") +
+                    (s.Maximizada ? " " + Textos.ColocarMaximizada : "") +
                     (s.Escritorio == Guid.Empty ? "" : " · " + escritorio(s.Escritorio));
                 opciones.Items.Add(new Opcion<Disposicion.Sitio>(s, etiqueta));
                 ancho = Math.Max(ancho, TextRenderer.MeasureText(etiqueta, fuente).Width);
             }
             opciones.HorizontalExtent = ancho + 22;
             opciones.SelectedIndex = 0;
-            var aceptar = new BotonTema { AutoSize = true, Text = "&Colocar", Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.ColocarBoton, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
             aceptar.DialogResult = DialogResult.OK;
-            var dejar = new BotonTema { AutoSize = true, Text = "&Dejar donde está", Padding = new Padding(9, 3, 9, 3) };
+            var dejar = new BotonTema { AutoSize = true, Text = Textos.ColocarDejar, Padding = new Padding(9, 3, 9, 3) };
             dejar.DialogResult = DialogResult.Cancel;
             dialogo.AcceptButton = aceptar;
             dialogo.CancelButton = dejar;
@@ -543,7 +578,7 @@ sealed class PanelAnclajes : VentanaLinde {
             contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             contenido.Controls.Add(new Label {
-                Text = "Esta ventana encaja con varias posiciones guardadas. ¿Dónde estaba?", AutoSize = true,
+                Text = Textos.ColocarPregunta, AutoSize = true,
                 Font = subtitulo, Margin = new Padding(3, 2, 3, 9)
             }, 0, 0);
             contenido.Controls.Add(opciones, 0, 1);
@@ -563,14 +598,14 @@ sealed class PanelAnclajes : VentanaLinde {
         using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
         using (var marca = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
         using (var dialogo = new VentanaLinde {
-            Text = "Actualizar Linde", StartPosition = FormStartPosition.Manual, Icon = marca ?? SystemIcons.Application,
+            Text = Textos.ActualizarTitulo, StartPosition = FormStartPosition.Manual, Icon = marca ?? SystemIcons.Application,
             ClientSize = new Size(348, 120), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             MaximizeBox = false, MinimizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
             ShowInTaskbar = false, TopMost = true, AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
         }) {
-            var aceptar = new BotonTema { AutoSize = true, Text = "&Actualizar", Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.ActualizarBoton, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
             aceptar.DialogResult = DialogResult.OK;
-            var luego = new BotonTema { AutoSize = true, Text = "Más &tarde", Padding = new Padding(9, 3, 9, 3) };
+            var luego = new BotonTema { AutoSize = true, Text = Textos.ActualizarLuego, Padding = new Padding(9, 3, 9, 3) };
             luego.DialogResult = DialogResult.Cancel;
             dialogo.AcceptButton = aceptar;
             dialogo.CancelButton = luego;
@@ -579,11 +614,11 @@ sealed class PanelAnclajes : VentanaLinde {
             acciones.Controls.Add(aceptar);
             acciones.Controls.Add(luego);
             var titulo = new Label {
-                Text = "Linde " + version + " ya está disponible", AutoSize = true, Dock = DockStyle.Fill,
+                Text = Textos.ActualizarDisponible(version), AutoSize = true, Dock = DockStyle.Fill,
                 Font = subtitulo, Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(300, 0)
             };
             var detalle = new Label {
-                Text = "Tienes la " + actual + ". Se descargará, se instalará y Linde volverá a abrirse.",
+                Text = Textos.ActualizarDetalle(actual),
                 AutoSize = true, Dock = DockStyle.Fill, Tag = "secundario", Margin = new Padding(0),
                 MaximumSize = new Size(300, 0)
             };
@@ -619,14 +654,14 @@ sealed class PanelAnclajes : VentanaLinde {
         var regla = seleccion;
         if (regla == null) return;
         rotulo.Hide(reglas);
-        using (var dialogo = new VentanaLinde { Text = "Renombrar", StartPosition = FormStartPosition.CenterParent,
+        using (var dialogo = new VentanaLinde { Text = Textos.PanelRenombrarTitulo, StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(460, 170), ShowInTaskbar = false, MaximizeBox = false, MinimizeBox = false,
             FormBorderStyle = FormBorderStyle.FixedDialog, AutoScaleMode = AutoScaleMode.Dpi, Font = cuerpoTexto, Icon = Icon }) {
             var nombre = new TextBox { Dock = DockStyle.Fill, Text = regla.Alias ?? "", MaxLength = 80,
-                BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Nombre en Linde" };
-            var aceptar = Boton("&Guardar", true);
+                BorderStyle = BorderStyle.FixedSingle, AccessibleName = Textos.PanelNombreEnLinde };
+            var aceptar = Boton(Textos.PanelGuardar, true);
             aceptar.DialogResult = DialogResult.OK;
-            var cancelar = Boton("&Cancelar");
+            var cancelar = Boton(Textos.PanelCancelar);
             cancelar.DialogResult = DialogResult.Cancel;
             var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
@@ -634,7 +669,7 @@ sealed class PanelAnclajes : VentanaLinde {
             acciones.Controls.Add(aceptar);
             var contenido = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16, 12, 16, 12) };
             contenido.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            contenido.Controls.Add(new Label { Text = "Nombre (vacío: el título de la ventana)", AutoSize = true, Tag = "secundario" }, 0, 0);
+            contenido.Controls.Add(new Label { Text = Textos.PanelNombreAyuda, AutoSize = true, Tag = "secundario" }, 0, 0);
             contenido.Controls.Add(nombre, 0, 1);
             contenido.Controls.Add(acciones, 0, 2);
             dialogo.Controls.Add(contenido);
