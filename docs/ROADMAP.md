@@ -2,6 +2,10 @@
 
 Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new. Version 1.6.1 stops a shutdown from emptying the saved layout. Version 1.7.0 adds named layouts, a restore preview with undo, excluded programs and opening the programs that are missing.
 
+## Next (unreleased)
+
+- **A readable program name for Firefox**: Windows knows Firefox only by a hash, so the second line of a pinned window showed `308046B0AF4A39CB`. A hash-like id is now replaced by the process name of the open window (or the window class when it is closed), and the "Desktop" ending of packaged apps is dropped ("WhatsAppDesktop" becomes "WhatsApp").
+
 ## 1.7.1 — Pinned windows say what they are
 
 - **Pinned windows say what they are**: each row of the panel now has a second, quieter line with the program and the desktops it appears on ("Firefox · Personal, Proyectos"), so two windows with the same title (several Firefox windows showing the same tab) can be told apart. "Rename…" still lets you give any of them your own name.

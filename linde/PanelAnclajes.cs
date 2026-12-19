@@ -448,6 +448,7 @@ sealed class PanelAnclajes : VentanaLinde {
     // with the same title can still be told apart at a glance (and the user can rename them).
     string Detalle(Regla regla) {
         string programa = NombrePrograma(regla.Aplicacion);
+        if (EsIdOpaco(programa)) programa = ProgramaDeVentana(regla);
         string donde;
         if (regla.Escritorios.Count == 0) donde = Textos.PanelDetalleTodos;
         else {
@@ -463,6 +464,30 @@ sealed class PanelAnclajes : VentanaLinde {
         return programa.Length == 0 ? donde : donde.Length == 0 ? programa : programa + " · " + donde;
     }
 
+    // Some apps (Firefox) are known to Windows only by a hash: that says nothing to a person.
+    internal static bool EsIdOpaco(string nombre) {
+        if (string.IsNullOrEmpty(nombre) || nombre.Length < 10) return false;
+        foreach (char c in nombre) if (!Uri.IsHexDigit(c)) return false;
+        return true;
+    }
+
+    // The program of an open window by its process name, else the window class without its "WindowClass" ending.
+    static string ProgramaDeVentana(Regla regla) {
+        try {
+            if (regla.Ventana != IntPtr.Zero) {
+                uint pid;
+                Nat.GetWindowThreadProcessId(regla.Ventana, out pid);
+                using (var p = System.Diagnostics.Process.GetProcessById((int)pid)) {
+                    string n = p.ProcessName;
+                    if (n.Length > 0) return char.ToUpperInvariant(n[0]) + n.Substring(1);
+                }
+            }
+        } catch (Exception) { }
+        string clase = regla.Clase ?? "";
+        if (clase.EndsWith("WindowClass", StringComparison.Ordinal)) clase = clase.Substring(0, clase.Length - "WindowClass".Length);
+        return clase;
+    }
+
     // A readable program name from the executable path or the packaged app id.
     internal static string NombrePrograma(string aplicacion) {
         if (string.IsNullOrEmpty(aplicacion)) return "";
@@ -476,6 +501,7 @@ sealed class PanelAnclajes : VentanaLinde {
             i = n.LastIndexOf('.'); if (i >= 0 && i < n.Length - 1) n = n.Substring(i + 1);
         }
         n = n.Trim();
+        if (n.Length > 7 && n.EndsWith("Desktop", StringComparison.Ordinal)) n = n.Substring(0, n.Length - 7);
         return n.Length == 0 ? "" : char.ToUpperInvariant(n[0]) + n.Substring(1);
     }
 

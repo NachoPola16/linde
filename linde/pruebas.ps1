@@ -361,7 +361,8 @@ static class Pruebas {
             Verificar(Ajustes.Cargar(ajustesAtajos).AtajosDisposicion && !new Ajustes().AtajosDisposicion, "los atajos de disposición se guardan y por defecto están apagados");
             File.Delete(ajustesAtajos);
             Verificar(PanelAnclajes.NombrePrograma("exe:C:\\Program Files\\Mozilla Firefox\\firefox.exe") == "Firefox" &&
-                PanelAnclajes.NombrePrograma("aumid:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App") == "WhatsAppDesktop" &&
+                PanelAnclajes.NombrePrograma("aumid:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App") == "WhatsApp" &&
+                PanelAnclajes.EsIdOpaco(PanelAnclajes.NombrePrograma("aumid:308046B0AF4A39CB")) && !PanelAnclajes.EsIdOpaco("Firefox") &&
                 PanelAnclajes.NombrePrograma("") == "", "el nombre del programa se saca de la ruta o del id de la app");
             string ajustesExcluye = Path.ChangeExtension(ruta, ".ajustesexcluye.xml");
             new Ajustes { Excluidos = new List<string> { "a.exe", "b.exe" } }.Guardar(ajustesExcluye);
