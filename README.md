@@ -111,3 +111,7 @@ The build script uses the .NET Framework C# compiler included with Windows. Pack
 To publish a version, push a tag such as `v1.4.0`. The release workflow runs `package.ps1`, refuses the tag if it does not match the version compiled into the resident, writes `dist\update.json` (version, file, SHA-256 and size) and creates the GitHub release with the setup, the portable ZIP and that manifest. In-app updates read exactly those files.
 
 For scripting, `linde.exe --panel` opens the panel, `--bandeja` starts the resident quietly, and `--salir` closes the resident. Run `linde-pin.exe --estado "window title"` to query a window by title. Exit code 10 means pinned and 11 means unpinned.
+
+## License
+
+Linde is free software under the [GNU General Public License v3.0](LICENSE).
