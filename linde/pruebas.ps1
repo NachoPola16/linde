@@ -280,6 +280,26 @@ static class Pruebas {
             Verificar(recibidas.Count > 0 && recibidas.TrueForAll(id => id == actual),
                 "MoverAEscritorio recibe el GUID actual, no el viejo");
             File.Delete(archivoNuevo);
+
+            // c) Un programa cerrado conserva sus sitios al guardar; las CoreWindow no se guardan ni se leen.
+            var conserva = new Disposicion();
+            conserva.FuentePantallas = delegate { return reales; };
+            string archivoConserva = Path.ChangeExtension(ruta, ".conserva.xml");
+            if (File.Exists(archivoConserva)) File.Delete(archivoConserva);
+            File.WriteAllText(archivoConserva, "<disposiciones><monitores firma=\"" + Esc(firma) + "\">" +
+                "<ventana exe=\"C:\\no-existe\\cerrado.exe\" clase=\"Cerrada\" titulo=\"Cerrada\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "<ventana exe=\"C:\\no-existe\\nucleo.exe\" clase=\"Windows.UI.Core.CoreWindow\" titulo=\"Nucleo\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "</monitores></disposiciones>");
+            conserva.Guardar(archivoConserva, firma);
+            string textoConserva = File.ReadAllText(archivoConserva);
+            Verificar(textoConserva.Contains("titulo=\"Cerrada\"") && conserva.Conservadas == 1,
+                "un programa sin ventanas abiertas conserva su sitio");
+            Verificar(!textoConserva.Contains("titulo=\"Nucleo\""), "una CoreWindow guardada antes se descarta");
+            conserva.Guardar(archivoConserva, firma);
+            string segundo = File.ReadAllText(archivoConserva);
+            Verificar(segundo.IndexOf("titulo=\"Cerrada\"") == segundo.LastIndexOf("titulo=\"Cerrada\""),
+                "guardar otra vez no duplica el sitio conservado");
+            File.Delete(archivoConserva);
         }
         Console.WriteLine("OK disposición antigua y nueva con escritorios renombrados");
     }

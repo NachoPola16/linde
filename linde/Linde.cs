@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.1.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -255,7 +255,7 @@ class Principal : Form {
             }
         } catch (Exception ex) { Log("No se pudo conservar la disposición anterior: " + ex.Message); }
         int total = disposicion.Guardar(Rutas.Disposicion, Firma());
-        Log("Disposición guardada automáticamente (" + total + " ventanas)");
+        Log("Disposición guardada automáticamente (" + total + " ventanas" + (disposicion.Conservadas > 0 ? " + " + disposicion.Conservadas + " de programas cerrados" : "") + ")");
     }
 
     void AutoguardarAlSalir() {
@@ -391,22 +391,26 @@ class Principal : Form {
             if (pid != propio && Disposicion.Elegible(h)) ventanas.Add(h);
             return true;
         }, IntPtr.Zero);
+        int colocadas = 0, sinSitio = 0, ambiguas = 0;
         foreach (IntPtr h in ventanas) {
             string clave = Clave(h);
             if (atendidas.Contains(clave)) continue;
             if (cola.Exists(delegate(Colocacion c) { return c.H == h; })) continue;
             if (!Nat.IsWindow(h)) continue;
             var candidatas = disposicion.Candidatas(Rutas.Disposicion, firma, h);
-            if (candidatas.Count == 0) continue;
+            if (candidatas.Count == 0) { sinSitio++; continue; }
             if (candidatas.Count > 1) {
                 atendidas.Add(clave);
+                ambiguas++;
                 Log("Ventana ambigua al arrancar: se deja donde se abrió ('" + candidatas[0].Titulo + "')");
                 continue;
             }
             bool anclada = gestor.Activas.Contains(h);
             disposicion.ColocarAlAbrir(h, candidatas[0], !anclada);
             atendidas.Add(clave);
+            colocadas++;
         }
+        Log("Arranque, pasada " + arranqueSiguiente + ": " + colocadas + " colocadas, " + sinSitio + " sin sitio guardado, " + ambiguas + " ambiguas");
     }
 
     static string Clave(IntPtr h) {

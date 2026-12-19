@@ -61,6 +61,7 @@ sealed class Disposicion {
         int oculta;
         if (Nat.DwmGetWindowAttribute(h, 14, out oculta, 4) == 0 && (oculta & 1) != 0) return false;
         string clase = Clase(h);
+        if (clase == ClaseNucleo) return false;
         if (clase == "Shell_TrayWnd" || clase == "Shell_SecondaryTrayWnd" || clase == "Progman" || clase == "WorkerW") return false;
         return Nat.GetWindowText(h, new StringBuilder(2), 2) > 0;
     }
@@ -126,6 +127,7 @@ sealed class Disposicion {
         foreach (XmlElement grupo in doc.DocumentElement.SelectNodes("monitores")) {
             if (grupo.GetAttribute("firma") != (conIdentidad ? firma : antigua)) continue;
             foreach (XmlElement nodo in grupo.SelectNodes("ventana")) {
+                if (nodo.GetAttribute("clase") == ClaseNucleo) continue;
                 var s = new Sitio {
                     Exe = nodo.GetAttribute("exe"), Clase = nodo.GetAttribute("clase"), Titulo = nodo.GetAttribute("titulo")
                 };
@@ -292,13 +294,21 @@ sealed class Disposicion {
         return movidas;
     }
 
+    // Internal shell windows (input panel, the inner half of Settings): never a place worth saving.
+    const string ClaseNucleo = "Windows.UI.Core.CoreWindow";
+    // Places kept by the last Guardar from programs that were not open.
+    public int Conservadas;
+
     // Writes where every window is right now, replacing the saved layout of these monitors only.
     public int Guardar(string ruta, string firma) {
         var doc = new XmlDocument { XmlResolver = null };
         if (File.Exists(ruta)) doc.Load(ruta);
         if (doc.DocumentElement == null) doc.AppendChild(doc.CreateElement("disposiciones"));
+        var previas = new List<XmlNode>();
         foreach (XmlNode vieja in doc.DocumentElement.SelectNodes("monitores")) {
-            if (((XmlElement)vieja).GetAttribute("firma") == firma) doc.DocumentElement.RemoveChild(vieja);
+            if (((XmlElement)vieja).GetAttribute("firma") != firma) continue;
+            foreach (XmlNode v in vieja.SelectNodes("ventana")) previas.Add(v);
+            doc.DocumentElement.RemoveChild(vieja);
         }
         var grupo = doc.CreateElement("monitores");
         grupo.SetAttribute("firma", firma);
@@ -331,6 +341,21 @@ sealed class Disposicion {
             nodo.SetAttribute("sitio", Numeros(s.L, s.T, s.W, s.H, s.Maximizada ? 1 : 0, r.Left, r.Top, r.Right, r.Bottom));
             grupo.AppendChild(nodo);
             total++;
+        }
+        // Programs with no window open now keep their saved places: at shutdown Windows has already closed
+        // them, and forgetting them would leave nothing to put back at the next start.
+        var abiertos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (IntPtr h in Ventanas(delegate { return true; })) {
+            uint pid;
+            Nat.GetWindowThreadProcessId(h, out pid);
+            abiertos.Add(Exe(pid));
+        }
+        Conservadas = 0;
+        foreach (XmlNode v in previas) {
+            var e = (XmlElement)v;
+            if (e.GetAttribute("clase") == ClaseNucleo || abiertos.Contains(e.GetAttribute("exe"))) continue;
+            grupo.AppendChild(doc.ImportNode(e, true));
+            Conservadas++;
         }
         doc.DocumentElement.AppendChild(grupo);
         Directory.CreateDirectory(Path.GetDirectoryName(ruta));
