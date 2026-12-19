@@ -226,6 +226,7 @@ sealed class PanelAnclajes : VentanaLinde {
     readonly GestorReglas gestor;
     readonly Escritorios escritorios;
     readonly ListBox reglas = new ListaVentanas {
+        DosLineas = true,
         Dock = DockStyle.Fill, BackColor = TemaLinde.Superficie, BorderStyle = BorderStyle.None,
         IntegralHeight = false, AccessibleName = Textos.PanelVentanasAncladas
     };
@@ -263,10 +264,11 @@ sealed class PanelAnclajes : VentanaLinde {
     readonly Font cuerpoTexto = new Font("Segoe UI", 10);
     readonly Font subtitulo = new Font("Segoe UI", 11, FontStyle.Bold);
 
-    sealed class Opcion<T> {
+    sealed class Opcion<T> : IDetalle {
         public readonly T Valor;
         readonly string etiqueta;
-        public Opcion(T valor, string etiqueta) { Valor = valor; this.etiqueta = etiqueta; }
+        public string Detalle { get; set; }
+        public Opcion(T valor, string etiqueta, string detalle = null) { Valor = valor; this.etiqueta = etiqueta; Detalle = detalle; }
         public override string ToString() { return etiqueta; }
     }
 
@@ -414,14 +416,14 @@ sealed class PanelAnclajes : VentanaLinde {
         bool cambiaron = filas.Count != reglas.Items.Count;
         for (int i = 0; !cambiaron && i < filas.Count; i++) {
             var actual = (Opcion<Regla>)reglas.Items[i];
-            cambiaron = filas[i] != actual.Valor || Etiqueta(filas[i]) != actual.ToString();
+            cambiaron = filas[i] != actual.Valor || Etiqueta(filas[i]) != actual.ToString() || Detalle(filas[i]) != actual.Detalle;
         }
         if (cambiaron) {
             actualizando = true;
             reglas.BeginUpdate();
             try {
                 reglas.Items.Clear();
-                foreach (var regla in filas) reglas.Items.Add(new Opcion<Regla>(regla, Etiqueta(regla)));
+                foreach (var regla in filas) reglas.Items.Add(new Opcion<Regla>(regla, Etiqueta(regla), Detalle(regla)));
                 filaRotulo = -1;
                 if (!filas.Contains(seleccion)) seleccion = filas.Count == 0 ? null : filas[0];
                 reglas.SelectedIndex = seleccion == null ? -1 : filas.IndexOf(seleccion);
@@ -440,6 +442,41 @@ sealed class PanelAnclajes : VentanaLinde {
             listaDisponible = nuevos.Count > 0;
             ActualizarControles();
         }
+    }
+
+    // "Firefox · Personal, Proyectos": which program the window belongs to and where it shows up, so two windows
+    // with the same title can still be told apart at a glance (and the user can rename them).
+    string Detalle(Regla regla) {
+        string programa = NombrePrograma(regla.Aplicacion);
+        string donde;
+        if (regla.Escritorios.Count == 0) donde = Textos.PanelDetalleTodos;
+        else {
+            var nombres = new List<string>();
+            var conocidos = escritorios.Lista();
+            foreach (var d in regla.Destinos) {
+                string n;
+                if (conocidos.TryGetValue(d.Id, out n)) nombres.Add(n);
+                else if (!string.IsNullOrEmpty(d.Nombre)) nombres.Add(d.Nombre);
+            }
+            donde = string.Join(", ", nombres.ToArray());
+        }
+        return programa.Length == 0 ? donde : donde.Length == 0 ? programa : programa + " · " + donde;
+    }
+
+    // A readable program name from the executable path or the packaged app id.
+    internal static string NombrePrograma(string aplicacion) {
+        if (string.IsNullOrEmpty(aplicacion)) return "";
+        string n = aplicacion;
+        foreach (string prefijo in new[] { "exe:", "aumid:" })
+            if (n.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)) n = n.Substring(prefijo.Length);
+        if (n.IndexOf('\\') >= 0 || n.IndexOf('/') >= 0) n = System.IO.Path.GetFileNameWithoutExtension(n);
+        else {
+            int i = n.IndexOf('!'); if (i > 0) n = n.Substring(0, i);
+            i = n.IndexOf('_'); if (i > 0) n = n.Substring(0, i);
+            i = n.LastIndexOf('.'); if (i >= 0 && i < n.Length - 1) n = n.Substring(i + 1);
+        }
+        n = n.Trim();
+        return n.Length == 0 ? "" : char.ToUpperInvariant(n[0]) + n.Substring(1);
     }
 
     static string Etiqueta(Regla regla) {

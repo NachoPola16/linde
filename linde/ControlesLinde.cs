@@ -77,10 +77,22 @@ sealed class ListaEscritorios : CheckedListBox {
     }
 }
 
+// An item that carries a second, quieter line (which program it is, where it appears).
+interface IDetalle { string Detalle { get; } }
+
 sealed class ListaVentanas : ListBox {
+    bool dosLineas;
     public ListaVentanas() {
         DrawMode = DrawMode.OwnerDrawFixed;
     }
+
+    // Rows with a second line under the name, when the items have one.
+    public bool DosLineas {
+        get { return dosLineas; }
+        set { dosLineas = value; ItemHeight = AlturaFila(); }
+    }
+
+    int AlturaFila() { return dosLineas ? Font.Height * 2 + 12 : Font.Height + 15; }
 
     protected override void OnHandleCreated(EventArgs e) {
         base.OnHandleCreated(e);
@@ -89,7 +101,7 @@ sealed class ListaVentanas : ListBox {
 
     protected override void OnFontChanged(EventArgs e) {
         base.OnFontChanged(e);
-        ItemHeight = Font.Height + 15;
+        ItemHeight = AlturaFila();
     }
 
     protected override void OnDrawItem(DrawItemEventArgs e) {
@@ -99,9 +111,22 @@ sealed class ListaVentanas : ListBox {
             e.Graphics.FillRectangle(relleno, e.Bounds);
         }
         Rectangle texto = Rectangle.Inflate(e.Bounds, -10, 0);
-        TextRenderer.DrawText(e.Graphics, Items[e.Index].ToString(), Font, texto,
-            seleccionada ? TemaLinde.SobreAcento : ForeColor,
-            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        var detalle = dosLineas ? Items[e.Index] as IDetalle : null;
+        if (detalle != null && !string.IsNullOrEmpty(detalle.Detalle)) {
+            int mitad = e.Bounds.Height / 2;
+            var arriba = new Rectangle(texto.X, texto.Y + 3, texto.Width, mitad - 2);
+            var abajo = new Rectangle(texto.X, texto.Y + mitad, texto.Width, mitad - 3);
+            const TextFormatFlags linea = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(e.Graphics, Items[e.Index].ToString(), Font, arriba,
+                seleccionada ? TemaLinde.SobreAcento : ForeColor, linea);
+            using (var pequena = new Font(Font.FontFamily, Math.Max(7f, Font.Size - 1.5f)))
+                TextRenderer.DrawText(e.Graphics, detalle.Detalle, pequena, abajo,
+                    seleccionada ? Color.FromArgb(52, 86, 68) : TemaLinde.Secundario, linea);
+        } else {
+            TextRenderer.DrawText(e.Graphics, Items[e.Index].ToString(), Font, texto,
+                seleccionada ? TemaLinde.SobreAcento : ForeColor,
+                TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
         if ((e.State & DrawItemState.Focus) != 0)
             ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(e.Bounds, -2, -2),
                 seleccionada ? TemaLinde.SobreAcento : TemaLinde.Acento,
