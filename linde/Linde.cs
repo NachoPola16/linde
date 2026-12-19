@@ -148,7 +148,8 @@ class Principal : Form {
         Textos.Fijar(ajustes.Idioma);
         InicioWindows.Actualizar();
         bandeja = new Bandeja(gestor, escritorios, ajustes, GuardarAjustes);
-        bandeja.Disposicion(GuardarDisposicion, RestaurarDisposicion);
+        bandeja.Disposicion(GuardarDisposicion, RestaurarDisposicion, DeshacerDisposicion);
+        bandeja.Nombradas(Nombradas, GuardarNombrada, RestaurarNombrada, BorrarNombrada);
         bandeja.Actualizaciones(BuscarActualizaciones);
         AplicarAjustes();
         tick.Interval = 250; tick.Tick += delegate { Ciclo(); }; tick.Start();
@@ -576,8 +577,10 @@ class Principal : Form {
         return Textos.DisposicionGuardada(total);
     }
 
-    public string RestaurarDisposicion() {
-        var plan = disposicion.PlanRestaurar(Rutas.Disposicion, Firma());
+    public string RestaurarDisposicion() { return RestaurarDesde(Rutas.Disposicion); }
+
+    string RestaurarDesde(string ruta) {
+        var plan = disposicion.PlanRestaurar(ruta, Firma());
         if (plan == null) return Textos.DisposicionNoHay;
         // The user sees what would move and can leave windows out (one the layout should not touch right now).
         if (plan.Count > 0) {
@@ -587,6 +590,35 @@ class Principal : Form {
         int movidas = disposicion.Aplicar(plan);
         Log("Disposicion restaurada: " + movidas + " ventanas movidas.");
         return Textos.DisposicionRecolocadas(movidas);
+    }
+
+    // Layouts kept under a name, next to the automatic one.
+    public List<string> Nombradas() { return Rutas.NombresDisposiciones(); }
+
+    public string GuardarNombrada(string nombre) {
+        if (Rutas.NombreLimpio(nombre).Length == 0) return Textos.NombreVacio;
+        Directory.CreateDirectory(Path.GetDirectoryName(Rutas.DisposicionNombrada(nombre)));
+        int total = disposicion.Guardar(Rutas.DisposicionNombrada(nombre), Firma());
+        Log("Disposicion '" + nombre + "' guardada: " + total + " ventanas.");
+        return Textos.DisposicionNombradaGuardada(Rutas.NombreLimpio(nombre), total);
+    }
+
+    public string RestaurarNombrada(string nombre) {
+        string ruta = Rutas.DisposicionNombrada(nombre);
+        return File.Exists(ruta) ? RestaurarDesde(ruta) : Textos.DisposicionNoHay;
+    }
+
+    public string BorrarNombrada(string nombre) {
+        try { File.Delete(Rutas.DisposicionNombrada(nombre)); }
+        catch (Exception ex) { Log("No se pudo borrar la disposicion '" + nombre + "': " + ex.Message); return ex.Message; }
+        Log("Disposicion '" + nombre + "' borrada.");
+        return Textos.DisposicionNombradaBorrada(Rutas.NombreLimpio(nombre));
+    }
+
+    public string DeshacerDisposicion() {
+        int movidas = disposicion.Deshacer();
+        Log("Disposicion: deshacer, " + movidas + " ventanas.");
+        return movidas < 0 ? Textos.DeshacerNada : Textos.DisposicionRecolocadas(movidas);
     }
 
     // One check a day, off the UI thread and after the start has settled.

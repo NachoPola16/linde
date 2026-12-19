@@ -320,6 +320,10 @@ static class Pruebas {
             Verificar(!File.ReadAllText(archivoExcluye).Contains(exeProceso), "las ventanas de un programa excluido no se guardan");
             Verificar(excluye.Programas(archivoExcluye).Count >= 0, "la lista de programas conocidos se puede pedir");
             File.Delete(archivoExcluye);
+            Verificar(Rutas.NombreLimpio("  Trabajo: 2/3 ?. ") == "Trabajo_ 2_3 _", "un nombre de disposición se limpia para ser nombre de fichero: [" + Rutas.NombreLimpio("  Trabajo: 2/3 ?. ") + "]");
+            Verificar(Rutas.NombreLimpio("   ").Length == 0 && Rutas.NombreLimpio(null).Length == 0, "un nombre vacío no vale");
+            Verificar(Rutas.NombreLimpio(new string('a', 200)).Length == 60, "un nombre largo se recorta");
+            Verificar(Path.GetDirectoryName(Rutas.DisposicionNombrada("a")) == Path.GetDirectoryName(Rutas.DisposicionNombrada("..\\..\\b")), "un nombre no puede salir de la carpeta de disposiciones");
             string ajustesExcluye = Path.ChangeExtension(ruta, ".ajustesexcluye.xml");
             new Ajustes { Excluidos = new List<string> { "a.exe", "b.exe" } }.Guardar(ajustesExcluye);
             var releidos = Ajustes.Cargar(ajustesExcluye);
@@ -708,6 +712,14 @@ static class Pruebas {
                 return r.Left == 245 && r.Top == 245;
             }, "la disposicion guardada se traslada a donde esta ahora el monitor");
             Verificar(devueltas.Contains(escritorio), "la disposicion guardada devuelve la ventana a su escritorio");
+            Verificar(disposicion.HayQueDeshacer, "tras restaurar se puede deshacer");
+            Verificar(disposicion.Deshacer() >= 1, "deshacer mueve la ventana");
+            Hasta(delegate {
+                RECT r;
+                Nat.GetWindowRect(ventana.Handle, out r);
+                return r.Left == 10 && r.Top == 10;
+            }, "deshacer devuelve la ventana a donde estaba antes de restaurar (10,10)");
+            Verificar(!disposicion.HayQueDeshacer && disposicion.Deshacer() == -1, "no se puede deshacer dos veces");
             disposicion.FuentePantallas = Pantallas.Leer;
             var antigua = File.ReadAllText(archivo).Replace(" monitor=\"" + reales[0].Id + "\"", "")
                 .Replace(" escritorio=\"" + escritorio.ToString("D") + "\"", "");

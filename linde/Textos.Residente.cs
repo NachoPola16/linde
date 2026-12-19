@@ -109,6 +109,19 @@ static partial class Textos {
             "已保存布局：{0} 个窗口。"), total);
     }
 
+    public static string MenuDeshacerDisposicion { get { return T("Undo last restore", "Deshacer la última restauración", "Letzte Wiederherstellung rückgängig machen", "Annuler la dernière restauration", "Desfazer a última restauração", "Annulla l'ultimo ripristino", "直前の復元を元に戻す", "撤销上次恢复"); } }
+    public static string DeshacerNada { get { return T("There is no restore to undo.", "No hay ninguna restauración que deshacer.", "Es gibt keine Wiederherstellung rückgängig zu machen.", "Aucune restauration à annuler.", "Não há restauração para desfazer.", "Nessun ripristino da annullare.", "元に戻す復元はありません。", "没有可撤销的恢复。"); } }
+    public static string MenuDisposiciones { get { return T("Saved layouts", "Disposiciones guardadas", "Gespeicherte Anordnungen", "Dispositions enregistrées", "Disposições salvas", "Disposizioni salvate", "保存済みのレイアウト", "已保存的布局"); } }
+    public static string NombradaRestaurar { get { return T("Restore", "Restaurar", "Wiederherstellen", "Rétablir", "Restaurar", "Ripristina", "復元", "恢复"); } }
+    public static string NombradaReemplazar { get { return T("Replace with the current layout", "Reemplazar por la disposición actual", "Durch die aktuelle Anordnung ersetzen", "Remplacer par la disposition actuelle", "Substituir pela disposição atual", "Sostituisci con la disposizione attuale", "現在のレイアウトで置き換え", "替换为当前布局"); } }
+    public static string NombradaBorrar { get { return T("Delete", "Borrar", "Löschen", "Supprimer", "Excluir", "Elimina", "削除", "删除"); } }
+    public static string NombradaGuardarActual { get { return T("Save the current layout as…", "Guardar la disposición actual como…", "Aktuelle Anordnung speichern unter …", "Enregistrer la disposition actuelle sous…", "Salvar a disposição atual como…", "Salva la disposizione attuale come…", "現在のレイアウトに名前を付けて保存…", "将当前布局另存为…"); } }
+    public static string NombreTitulo { get { return T("Save layout", "Guardar disposición", "Anordnung speichern", "Enregistrer la disposition", "Salvar disposição", "Salva disposizione", "レイアウトを保存", "保存布局"); } }
+    public static string NombrePregunta { get { return T("Name for this layout", "Nombre de esta disposición", "Name für diese Anordnung", "Nom de cette disposition", "Nome desta disposição", "Nome di questa disposizione", "このレイアウトの名前", "此布局的名称"); } }
+    public static string NombreGuardar { get { return T("Save", "Guardar", "Speichern", "Enregistrer", "Salvar", "Salva", "保存", "保存"); } }
+    public static string NombreVacio { get { return T("Give the layout a name.", "Ponle un nombre a la disposición.", "Geben Sie der Anordnung einen Namen.", "Donnez un nom à la disposition.", "Dê um nome à disposição.", "Dai un nome alla disposizione.", "レイアウトに名前を付けてください。", "请为布局命名。"); } }
+    public static string DisposicionNombradaGuardada(string nombre, int total) { return string.Format(T("Layout \"{0}\" saved: {1} windows.", "Disposición «{0}» guardada: {1} ventanas.", "Anordnung „{0}“ gespeichert: {1} Fenster.", "Disposition « {0} » enregistrée : {1} fenêtres.", "Disposição \"{0}\" salva: {1} janelas.", "Disposizione «{0}» salvata: {1} finestre.", "レイアウト「{0}」を保存しました: {1} 個のウィンドウ。", "已保存布局“{0}”：{1} 个窗口。"), nombre, total); }
+    public static string DisposicionNombradaBorrada(string nombre) { return string.Format(T("Layout \"{0}\" deleted.", "Disposición «{0}» borrada.", "Anordnung „{0}“ gelöscht.", "Disposition « {0} » supprimée.", "Disposição \"{0}\" excluída.", "Disposizione «{0}» eliminata.", "レイアウト「{0}」を削除しました。", "已删除布局“{0}”。"), nombre); }
     public static string DisposicionNoHay { get { return T(
         "There is no saved layout for these monitors.",
         "No hay una disposición guardada para estos monitores.",

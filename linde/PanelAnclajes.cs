@@ -96,7 +96,10 @@ sealed class Bandeja : IDisposable {
         };
     }
 
-    Func<string> guardarDisposicion, restaurarDisposicion;
+    Func<string> guardarDisposicion, restaurarDisposicion, deshacerDisposicion;
+    Func<List<string>> listarNombradas;
+    Func<string, string> guardarNombrada, restaurarNombrada, borrarNombrada;
+    ToolStripMenuItem menuNombradas;
     Action buscarActualizaciones;
 
     // The menu is built from the texts of the language in use, so it is rebuilt when the language changes.
@@ -107,6 +110,14 @@ sealed class Bandeja : IDisposable {
         if (guardarDisposicion != null) {
             menu.Items.Add(new ToolStripMenuItem(Textos.MenuGuardarDisposicion, null, delegate { Avisar(guardarDisposicion); }));
             menu.Items.Add(new ToolStripMenuItem(Textos.MenuRestaurarDisposicion, null, delegate { Avisar(restaurarDisposicion); }));
+            if (deshacerDisposicion != null)
+                menu.Items.Add(new ToolStripMenuItem(Textos.MenuDeshacerDisposicion, null, delegate { Avisar(deshacerDisposicion); }));
+        }
+        if (listarNombradas != null) {
+            menuNombradas = new ToolStripMenuItem(Textos.MenuDisposiciones);
+            menuNombradas.DropDownOpening += delegate { ReconstruirNombradas(); TemaLinde.Menu(menu); };
+            ReconstruirNombradas();
+            menu.Items.Add(menuNombradas);
         }
         if (buscarActualizaciones != null)
             menu.Items.Add(new ToolStripMenuItem(Textos.MenuBuscarActualizaciones, null, delegate { buscarActualizaciones(); }));
@@ -114,10 +125,34 @@ sealed class Bandeja : IDisposable {
         TemaLinde.Menu(menu);
     }
 
-    public void Disposicion(Func<string> guardar, Func<string> restaurar) {
+    public void Disposicion(Func<string> guardar, Func<string> restaurar, Func<string> deshacer = null) {
         guardarDisposicion = guardar;
         restaurarDisposicion = restaurar;
+        deshacerDisposicion = deshacer;
         ConstruirMenu();
+    }
+
+    public void Nombradas(Func<List<string>> listar, Func<string, string> guardar, Func<string, string> restaurar, Func<string, string> borrar) {
+        listarNombradas = listar; guardarNombrada = guardar; restaurarNombrada = restaurar; borrarNombrada = borrar;
+        ConstruirMenu();
+    }
+
+    // The named layouts are read from disk each time the submenu opens, so it is never out of date.
+    void ReconstruirNombradas() {
+        menuNombradas.DropDownItems.Clear();
+        foreach (string nombre in listarNombradas()) {
+            string este = nombre;
+            var entrada = new ToolStripMenuItem(este);
+            entrada.DropDownItems.Add(Textos.NombradaRestaurar, null, delegate { Avisar(delegate { return restaurarNombrada(este); }); });
+            entrada.DropDownItems.Add(Textos.NombradaReemplazar, null, delegate { Avisar(delegate { return guardarNombrada(este); }); });
+            entrada.DropDownItems.Add(Textos.NombradaBorrar, null, delegate { Avisar(delegate { return borrarNombrada(este); }); });
+            menuNombradas.DropDownItems.Add(entrada);
+        }
+        if (menuNombradas.DropDownItems.Count > 0) menuNombradas.DropDownItems.Add(new ToolStripSeparator());
+        menuNombradas.DropDownItems.Add(Textos.NombradaGuardarActual, null, delegate {
+            string nombre = PanelAnclajes.PedirNombre();
+            if (nombre != null) Avisar(delegate { return guardarNombrada(nombre); });
+        });
     }
 
     public void Actualizaciones(Action buscar) {
@@ -590,6 +625,42 @@ sealed class PanelAnclajes : VentanaLinde {
             opciones.DoubleClick += delegate { if (opciones.SelectedIndex >= 0) dialogo.DialogResult = DialogResult.OK; };
             if (dialogo.ShowDialog() != DialogResult.OK) return -1;
             return opciones.SelectedIndex;
+        }
+    }
+
+    // Asks for the name of a layout. null = cancelled.
+    public static string PedirNombre() {
+        using (var fuente = new Font("Segoe UI", 10))
+        using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
+        using (var dialogo = new VentanaLinde {
+            Text = Textos.NombreTitulo, StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(440, 130), MinimumSize = new Size(460, 0),
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximizeBox = false, MinimizeBox = false,
+            FormBorderStyle = FormBorderStyle.FixedDialog, ShowInTaskbar = true, TopMost = true,
+            AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
+        }) {
+            var nombre = new TextBox { Dock = DockStyle.Fill, MaxLength = 60, BorderStyle = BorderStyle.FixedSingle,
+                BackColor = TemaLinde.Superficie, ForeColor = TemaLinde.Texto, AccessibleName = Textos.NombrePregunta, Margin = new Padding(3, 0, 3, 12) };
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.NombreGuardar, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            aceptar.DialogResult = DialogResult.OK;
+            var cancelar = new BotonTema { AutoSize = true, Text = Textos.AjustesCancelar, Padding = new Padding(9, 3, 9, 3) };
+            cancelar.DialogResult = DialogResult.Cancel;
+            dialogo.AcceptButton = aceptar;
+            dialogo.CancelButton = cancelar;
+            // Save stays disabled until there is a usable name.
+            aceptar.Enabled = false;
+            nombre.TextChanged += delegate { aceptar.Enabled = Rutas.NombreLimpio(nombre.Text).Length > 0; TemaLinde.Boton(aceptar); };
+            var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
+            acciones.Controls.Add(cancelar);
+            acciones.Controls.Add(aceptar);
+            var contenido = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(18), MinimumSize = new Size(440, 0) };
+            contenido.Controls.Add(new Label { Text = Textos.NombrePregunta, AutoSize = true, Font = subtitulo, Margin = new Padding(3, 2, 3, 9) }, 0, 0);
+            contenido.Controls.Add(nombre, 0, 1);
+            contenido.Controls.Add(acciones, 0, 2);
+            dialogo.Controls.Add(contenido);
+            TemaLinde.Pintar(dialogo);
+            nombre.BackColor = TemaLinde.Superficie;
+            dialogo.ActiveControl = nombre;
+            return dialogo.ShowDialog() == DialogResult.OK ? nombre.Text.Trim() : null;
         }
     }
 

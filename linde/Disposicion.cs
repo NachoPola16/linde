@@ -448,13 +448,36 @@ sealed class Disposicion {
     public int Aplicar(List<Par> plan) {
         var pantallas = FuentePantallas();
         int movidas = 0;
+        var previo = new List<Previo>();
         foreach (var par in plan) {
             if (!Nat.IsWindow(par.H)) continue;
+            var antes = Leer(par.H);
+            if (antes != null) previo.Add(new Previo { H = par.H, Sitio = antes, Escritorio = EscritorioDe(par.H) });
             if (Colocar(par.H, Desplazar(par.Sitio, pantallas))) movidas++;
             if (MoverEscritorio(par.H) && par.Sitio.Escritorio != Guid.Empty)
                 MoverAEscritorio(par.H, par.Sitio.Escritorio);
             duenios[Clave(par.Sitio)] = par.H.ToInt64();
         }
+        if (previo.Count > 0) ultimoPrevio = previo;
+        return movidas;
+    }
+
+    sealed class Previo { public IntPtr H; public Sitio Sitio; public Guid Escritorio; }
+    List<Previo> ultimoPrevio;
+
+    public bool HayQueDeshacer { get { return ultimoPrevio != null && ultimoPrevio.Count > 0; } }
+
+    // Puts the windows the last restore moved back where they were just before it. Returns how many moved, -1 if nothing to undo.
+    public int Deshacer() {
+        if (!HayQueDeshacer) return -1;
+        int movidas = 0;
+        foreach (var p in ultimoPrevio) {
+            if (!Nat.IsWindow(p.H)) continue;
+            if (Colocar(p.H, p.Sitio)) movidas++;
+            if (p.Escritorio != Guid.Empty && MoverEscritorio(p.H) && EscritorioDe(p.H) != p.Escritorio)
+                MoverAEscritorio(p.H, p.Escritorio);
+        }
+        ultimoPrevio = null;
         return movidas;
     }
 

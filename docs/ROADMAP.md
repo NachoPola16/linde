@@ -7,6 +7,8 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - **Excluded programs**: Settings has a new "Excluded programs…" button with a list of every program the saved layout knows or that has a window open now. The windows of a ticked program are not saved, not read back and not moved by the saved layout (pinned windows are not affected: the pin decides). Stored as `<excluido>` entries in `ajustes.xml`.
 - **Preview before restoring the saved layout**: "Restaurar disposición" in the tray lists the windows that would move, with their desktop; untick any to leave it where it is. The matching is the same as before, split into `PlanRestaurar` and `Aplicar`.
 - **Messages in Linde's style**: the six message boxes (second copy, cannot open, panel errors…) are now Linde's own dialog instead of the standard Windows one.
+- **Undo last restore**: the tray menu can put back the windows the last restore moved, exactly where they were just before it.
+- **Named layouts**: tray menu > "Saved layouts" keeps any number of layouts under a name (one file each in `disposiciones\`), each with Restore (with the same preview), Replace with the current layout and Delete, plus "Save the current layout as…". Prompted by what PersistentWindows (snapshots) and DisplayFusion (window position profiles) offer.
 - **Translation check**: `pruebas.ps1` fails when a text with arguments drops one in some language or two controls of Settings share an Alt letter (it found two clashes in German and Italian).
 - Tests run in the winlab VM (see `_herramientas/winlab`), not on the physical PC, where PersistentWindows and FancyZones make the position checks flaky.
 
