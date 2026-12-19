@@ -124,8 +124,8 @@ sealed class Disposicion {
     List<Sitio> LeerGuardadas(string ruta, string firma, List<Pantalla> pantallas) {
         var guardadas = new List<Sitio>();
         if (!File.Exists(ruta)) return guardadas;
-        var doc = new XmlDocument { XmlResolver = null };
-        doc.Load(ruta);
+        var doc = Cargar(ruta);
+        if (doc == null) return guardadas;
         string antigua = Pantallas.FirmaGeometrica(pantallas);
         bool conIdentidad = false;
         foreach (XmlElement grupo in doc.DocumentElement.SelectNodes("monitores"))
@@ -305,8 +305,8 @@ sealed class Disposicion {
         var nombres = new SortedDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         try {
             if (File.Exists(ruta)) {
-                var doc = new XmlDocument { XmlResolver = null };
-                doc.Load(ruta);
+                var doc = Cargar(ruta);
+                if (doc != null)
                 foreach (XmlElement nodo in doc.DocumentElement.SelectNodes("monitores/ventana")) {
                     string exe = nodo.GetAttribute("exe");
                     if (exe.Length > 0 && nodo.GetAttribute("clase") != ClaseNucleo) nombres[Path.GetFileName(exe)] = true;
@@ -322,15 +322,68 @@ sealed class Disposicion {
         return new List<string>(nombres.Keys);
     }
 
+    static readonly HashSet<string> ProgramasDeSistema = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "ApplicationFrameHost.exe", "explorer.exe", "TextInputHost.exe", "SystemSettings.exe", "ShellExperienceHost.exe",
+        "StartMenuExperienceHost.exe", "SearchHost.exe", "LockApp.exe", "dwm.exe", "taskmgr.exe", "linde.exe"
+    };
+
+    // Programs of a saved layout that have no window open now and can be started (their file exists):
+    // the full path of each, once. Excluded programs and the shell's own are left out.
+    public List<string> ProgramasQueFaltan(string ruta, string firma) {
+        var faltan = new List<string>();
+        var abiertos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (IntPtr h in Ventanas(delegate { return true; })) {
+            uint pid;
+            Nat.GetWindowThreadProcessId(h, out pid);
+            abiertos.Add(Exe(pid));
+        }
+        var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in LeerGuardadas(ruta, firma, FuentePantallas())) {
+            if (string.IsNullOrEmpty(s.Exe) || abiertos.Contains(s.Exe) || !vistos.Add(s.Exe)) continue;
+            if (ProgramasDeSistema.Contains(Path.GetFileName(s.Exe)) || !File.Exists(s.Exe)) continue;
+            faltan.Add(s.Exe);
+        }
+        faltan.Sort(StringComparer.OrdinalIgnoreCase);
+        return faltan;
+    }
+
     // Internal shell windows (input panel, the inner half of Settings): never a place worth saving.
     const string ClaseNucleo = "Windows.UI.Core.CoreWindow";
     // Places kept by the last Guardar from programs that were not open.
     public int Conservadas;
 
+    // Reads a layout file. null when it does not exist or cannot be read. A damaged file is set aside as
+    // *.corrupta.xml (never lost) and the previous automatic copy (*.anterior.xml) takes its place when it is sound,
+    // so one bad write does not leave the layout unusable for good.
+    internal static XmlDocument Cargar(string ruta) {
+        if (!File.Exists(ruta)) return null;
+        try {
+            var doc = new XmlDocument { XmlResolver = null };
+            doc.Load(ruta);
+            if (doc.DocumentElement == null) throw new XmlException("sin elemento raíz");
+            return doc;
+        } catch (Exception ex) {
+            Principal.Log("La disposición guardada está dañada (" + ex.Message + "); se aparta como .corrupta.xml.");
+            try { File.Copy(ruta, Path.ChangeExtension(ruta, ".corrupta.xml"), true); File.Delete(ruta); } catch (Exception) { }
+            string anterior = Path.ChangeExtension(ruta, ".anterior.xml");
+            try {
+                if (File.Exists(anterior)) {
+                    var respaldo = new XmlDocument { XmlResolver = null };
+                    respaldo.Load(anterior);
+                    if (respaldo.DocumentElement != null) {
+                        File.Copy(anterior, ruta, true);
+                        Principal.Log("Se recupera la copia anterior de la disposición.");
+                        return respaldo;
+                    }
+                }
+            } catch (Exception) { }
+            return null;
+        }
+    }
+
     // Writes where every window is right now, replacing the saved layout of these monitors only.
     public int Guardar(string ruta, string firma) {
-        var doc = new XmlDocument { XmlResolver = null };
-        if (File.Exists(ruta)) doc.Load(ruta);
+        var doc = Cargar(ruta) ?? new XmlDocument { XmlResolver = null };
         if (doc.DocumentElement == null) doc.AppendChild(doc.CreateElement("disposiciones"));
         var previas = new List<XmlNode>();
         foreach (XmlNode vieja in doc.DocumentElement.SelectNodes("monitores")) {

@@ -107,7 +107,7 @@ static partial class Textos {
         var tipo = typeof(Textos);
         var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
         var ajustes = new[] { "AjustesAtajo", "AjustesOrden", "AjustesMonitores", "AjustesColocar", "AjustesTodas", "AjustesInicio",
-            "AjustesExcluir", "AjustesGuardar", "AjustesBuscar", "AjustesRestaurar" };
+            "AjustesExcluir", "AjustesAtajosDisp", "AjustesGuardar", "AjustesBuscar", "AjustesRestaurar" };
         try {
             foreach (var i in Idiomas) {
                 Actual = i.Codigo;

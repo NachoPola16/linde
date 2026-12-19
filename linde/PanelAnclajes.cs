@@ -100,6 +100,7 @@ sealed class Bandeja : IDisposable {
     Func<List<string>> listarNombradas;
     Func<string, string> guardarNombrada, restaurarNombrada, borrarNombrada;
     ToolStripMenuItem menuNombradas;
+    Func<string, string> abrirFaltantes;
     Action buscarActualizaciones;
 
     // The menu is built from the texts of the language in use, so it is rebuilt when the language changes.
@@ -110,7 +111,9 @@ sealed class Bandeja : IDisposable {
         if (guardarDisposicion != null) {
             menu.Items.Add(new ToolStripMenuItem(Textos.MenuGuardarDisposicion, null, delegate { Avisar(guardarDisposicion); }));
             menu.Items.Add(new ToolStripMenuItem(Textos.MenuRestaurarDisposicion, null, delegate { Avisar(restaurarDisposicion); }));
-            if (deshacerDisposicion != null)
+            if (abrirFaltantes != null)
+            menu.Items.Add(new ToolStripMenuItem(Textos.MenuAbrirFaltantes, null, delegate { Avisar(delegate { return abrirFaltantes(null); }); }));
+        if (deshacerDisposicion != null)
                 menu.Items.Add(new ToolStripMenuItem(Textos.MenuDeshacerDisposicion, null, delegate { Avisar(deshacerDisposicion); }));
         }
         if (listarNombradas != null) {
@@ -144,6 +147,8 @@ sealed class Bandeja : IDisposable {
             string este = nombre;
             var entrada = new ToolStripMenuItem(este);
             entrada.DropDownItems.Add(Textos.NombradaRestaurar, null, delegate { Avisar(delegate { return restaurarNombrada(este); }); });
+            if (abrirFaltantes != null)
+                entrada.DropDownItems.Add(Textos.MenuAbrirFaltantes, null, delegate { Avisar(delegate { return abrirFaltantes(este); }); });
             entrada.DropDownItems.Add(Textos.NombradaReemplazar, null, delegate { Avisar(delegate { return guardarNombrada(este); }); });
             entrada.DropDownItems.Add(Textos.NombradaBorrar, null, delegate { Avisar(delegate { return borrarNombrada(este); }); });
             menuNombradas.DropDownItems.Add(entrada);
@@ -153,6 +158,11 @@ sealed class Bandeja : IDisposable {
             string nombre = PanelAnclajes.PedirNombre();
             if (nombre != null) Avisar(delegate { return guardarNombrada(nombre); });
         });
+    }
+
+    public void Faltantes(Func<string, string> abrir) {
+        abrirFaltantes = abrir;
+        ConstruirMenu();
     }
 
     public void Actualizaciones(Action buscar) {
@@ -630,6 +640,50 @@ sealed class PanelAnclajes : VentanaLinde {
             opciones.DoubleClick += delegate { if (opciones.SelectedIndex >= 0) dialogo.DialogResult = DialogResult.OK; };
             if (dialogo.ShowDialog() != DialogResult.OK) return -1;
             return opciones.SelectedIndex;
+        }
+    }
+
+    // The programs a layout would open: path of each, ticked. null = cancelled.
+    public static List<string> ElegirProgramas(List<string> rutas) {
+        using (var fuente = new Font("Segoe UI", 10))
+        using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
+        using (var dialogo = new VentanaLinde {
+            Text = Textos.FaltanTitulo, StartPosition = FormStartPosition.CenterScreen,
+            ClientSize = new Size(560, 420), MinimumSize = new Size(420, 300), ShowInTaskbar = true,
+            MaximizeBox = false, MinimizeBox = false, AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
+        }) {
+            var lista = new ListaEscritorios {
+                Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None,
+                CheckOnClick = true, AccessibleName = Textos.FaltanPregunta
+            };
+            foreach (string ruta in rutas)
+                lista.Items.Add(new Opcion<string>(ruta, System.IO.Path.GetFileNameWithoutExtension(ruta) + "  —  " + System.IO.Path.GetDirectoryName(ruta)), true);
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.FaltanBoton, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            aceptar.DialogResult = DialogResult.OK;
+            var cancelar = new BotonTema { AutoSize = true, Text = Textos.AjustesCancelar, Padding = new Padding(9, 3, 9, 3) };
+            cancelar.DialogResult = DialogResult.Cancel;
+            dialogo.AcceptButton = aceptar;
+            dialogo.CancelButton = cancelar;
+            var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
+            acciones.Controls.Add(cancelar);
+            acciones.Controls.Add(aceptar);
+            var contenido = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16) };
+            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var pregunta = new Label { Text = Textos.FaltanPregunta, AutoSize = true, Font = subtitulo, Margin = new Padding(3, 2, 3, 9) };
+            contenido.Controls.Add(pregunta, 0, 0);
+            contenido.Resize += delegate { pregunta.MaximumSize = new Size(Math.Max(1, contenido.ClientSize.Width - 40), 0); };
+            contenido.Controls.Add(lista, 0, 1);
+            contenido.Controls.Add(acciones, 0, 2);
+            dialogo.Controls.Add(contenido);
+            TemaLinde.Pintar(dialogo);
+            dialogo.ActiveControl = lista;
+            if (dialogo.ShowDialog() != DialogResult.OK) return null;
+            var elegidos = new List<string>();
+            foreach (object o in lista.CheckedItems) elegidos.Add(((Opcion<string>)o).Valor);
+            return elegidos;
         }
     }
 

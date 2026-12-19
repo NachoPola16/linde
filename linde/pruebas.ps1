@@ -324,6 +324,42 @@ static class Pruebas {
             Verificar(Rutas.NombreLimpio("   ").Length == 0 && Rutas.NombreLimpio(null).Length == 0, "un nombre vacío no vale");
             Verificar(Rutas.NombreLimpio(new string('a', 200)).Length == 60, "un nombre largo se recorta");
             Verificar(Path.GetDirectoryName(Rutas.DisposicionNombrada("a")) == Path.GetDirectoryName(Rutas.DisposicionNombrada("..\\..\\b")), "un nombre no puede salir de la carpeta de disposiciones");
+            // e) Un fichero dañado se aparta y no bloquea el guardado; la copia anterior sana se recupera.
+            var danada = new Disposicion();
+            danada.FuentePantallas = delegate { return reales; };
+            string archivoDanado = Path.ChangeExtension(ruta, ".danado.xml");
+            foreach (string x in new[] { archivoDanado, Path.ChangeExtension(archivoDanado, ".corrupta.xml"), Path.ChangeExtension(archivoDanado, ".anterior.xml") })
+                if (File.Exists(x)) File.Delete(x);
+            File.WriteAllText(archivoDanado, "<disposiciones><monitores firma=");
+            Verificar(Disposicion.Cargar(archivoDanado) == null && File.Exists(Path.ChangeExtension(archivoDanado, ".corrupta.xml")) && !File.Exists(archivoDanado),
+                "un fichero dañado se aparta y no se lee");
+            danada.Guardar(archivoDanado, firma);
+            var recien = new XmlDocument(); recien.Load(archivoDanado);
+            Verificar(recien.DocumentElement != null, "tras un fichero dañado se guarda uno nuevo y válido");
+            File.Copy(archivoDanado, Path.ChangeExtension(archivoDanado, ".anterior.xml"), true);
+            File.WriteAllText(archivoDanado, "basura");
+            Verificar(Disposicion.Cargar(archivoDanado) != null && File.ReadAllText(archivoDanado).Contains("<disposiciones"),
+                "con la copia anterior sana se recupera la disposición");
+            foreach (string x in new[] { archivoDanado, Path.ChangeExtension(archivoDanado, ".corrupta.xml"), Path.ChangeExtension(archivoDanado, ".anterior.xml") })
+                if (File.Exists(x)) File.Delete(x);
+
+            // f) Programas que faltan: solo los que se pueden abrir, no están abiertos y no son del sistema.
+            string donde = Environment.SystemDirectory;
+            string abrible = Path.Combine(donde, "where.exe");
+            string archivoFaltan = Path.ChangeExtension(ruta, ".faltan.xml");
+            File.WriteAllText(archivoFaltan, "<disposiciones><monitores firma=\"" + Esc(firma) + "\">" +
+                "<ventana exe=\"" + Esc(abrible) + "\" clase=\"A\" titulo=\"A\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "<ventana exe=\"" + Esc(abrible) + "\" clase=\"A\" titulo=\"A2\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "<ventana exe=\"C:\\no-existe\\fantasma.exe\" clase=\"B\" titulo=\"B\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "<ventana exe=\"" + Esc(Path.Combine(donde, "ApplicationFrameHost.exe")) + "\" clase=\"C\" titulo=\"C\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "</monitores></disposiciones>");
+            var faltan = new Disposicion { FuentePantallas = delegate { return reales; } }.ProgramasQueFaltan(archivoFaltan, firma);
+            Verificar(faltan.Count == 1 && faltan[0] == abrible, "solo se propone abrir el programa cerrado que existe, una vez: " + string.Join(",", faltan.ToArray()));
+            File.Delete(archivoFaltan);
+            string ajustesAtajos = Path.ChangeExtension(ruta, ".atajos.xml");
+            new Ajustes { AtajosDisposicion = true }.Guardar(ajustesAtajos);
+            Verificar(Ajustes.Cargar(ajustesAtajos).AtajosDisposicion && !new Ajustes().AtajosDisposicion, "los atajos de disposición se guardan y por defecto están apagados");
+            File.Delete(ajustesAtajos);
             string ajustesExcluye = Path.ChangeExtension(ruta, ".ajustesexcluye.xml");
             new Ajustes { Excluidos = new List<string> { "a.exe", "b.exe" } }.Guardar(ajustesExcluye);
             var releidos = Ajustes.Cargar(ajustesExcluye);

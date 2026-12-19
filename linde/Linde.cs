@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -66,7 +66,7 @@ class Principal : Form {
     const string TituloOculta = "LindeOculta";
     const uint WM_HOTKEY = 0x312, WM_DISPLAYCHANGE = 0x7E, WM_POWERBROADCAST = 0x218, WM_WTSSESSION_CHANGE = 0x2B1, WM_APP = 0x8000;
     const uint WM_QUERYENDSESSION = 0x0011;
-    const int IdAtajo = 1;
+    const int IdAtajo = 1, IdGuardar = 2, IdRestaurar = 3;
     const uint ModAlt = 1, ModWin = 8, ModSinRepetir = 0x4000;
     static readonly uint MsgAbrirPanel = Nat.RegisterWindowMessage("Linde.AbrirPanel.v1");
     static readonly Guid GUID_DISPLAY_STATE = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
@@ -87,7 +87,7 @@ class Principal : Form {
     Escritorios escritorios;
     GestorReglas gestor;
     Bandeja bandeja;
-    bool atajoRegistrado;
+    bool atajoRegistrado, atajosDisposicionRegistrados;
     Ajustes ajustes;
     IntPtr ventanaUltimoAtajo;
     int instanteUltimoAtajo;
@@ -150,6 +150,7 @@ class Principal : Form {
         bandeja = new Bandeja(gestor, escritorios, ajustes, GuardarAjustes);
         bandeja.Disposicion(GuardarDisposicion, RestaurarDisposicion, DeshacerDisposicion);
         bandeja.Nombradas(Nombradas, GuardarNombrada, RestaurarNombrada, BorrarNombrada);
+        bandeja.Faltantes(AbrirFaltantes);
         bandeja.Actualizaciones(BuscarActualizaciones);
         AplicarAjustes();
         tick.Interval = 250; tick.Tick += delegate { Ciclo(); }; tick.Start();
@@ -182,6 +183,7 @@ class Principal : Form {
         ajustes.Colocar = nuevos.Colocar;
         ajustes.Todas = nuevos.Todas;
         ajustes.Idioma = nuevos.Idioma;
+        ajustes.AtajosDisposicion = nuevos.AtajosDisposicion;
         ajustes.Excluidos = new List<string>(nuevos.Excluidos);
         Textos.Fijar(ajustes.Idioma);
         AplicarAjustes();
@@ -199,6 +201,17 @@ class Principal : Form {
         } else if (!ajustes.Atajo && atajoRegistrado) {
             Nat.UnregisterHotKey(Handle, IdAtajo);
             atajoRegistrado = false;
+        }
+        if (ajustes.AtajosDisposicion && !atajosDisposicionRegistrados) {
+            bool s = Nat.RegisterHotKey(Handle, IdGuardar, ModWin | ModAlt | ModSinRepetir, (uint)Keys.S);
+            bool r = Nat.RegisterHotKey(Handle, IdRestaurar, ModWin | ModAlt | ModSinRepetir, (uint)Keys.R);
+            atajosDisposicionRegistrados = s || r;
+            if (!s) Log("Win+Alt+S no disponible para el registro global (Win32 " + Marshal.GetLastWin32Error() + ").");
+            if (!r) Log("Win+Alt+R no disponible para el registro global (Win32 " + Marshal.GetLastWin32Error() + ").");
+        } else if (!ajustes.AtajosDisposicion && atajosDisposicionRegistrados) {
+            Nat.UnregisterHotKey(Handle, IdGuardar);
+            Nat.UnregisterHotKey(Handle, IdRestaurar);
+            atajosDisposicionRegistrados = false;
         }
     }
 
@@ -482,6 +495,10 @@ class Principal : Form {
         if (disposing) {
             GuardarAlSalirDelResidente();
             if (atajoRegistrado && IsHandleCreated) Nat.UnregisterHotKey(Handle, IdAtajo);
+            if (atajosDisposicionRegistrados && IsHandleCreated) {
+                Nat.UnregisterHotKey(Handle, IdGuardar);
+                Nat.UnregisterHotKey(Handle, IdRestaurar);
+            }
             tick.Dispose();
             vigia.Dispose();
             autoguardado.Dispose();
@@ -591,6 +608,24 @@ class Principal : Form {
         int movidas = disposicion.Aplicar(plan);
         Log("Disposicion restaurada: " + movidas + " ventanas movidas.");
         return Textos.DisposicionRecolocadas(movidas);
+    }
+
+    // Starts the programs of a layout that are not open (name null: the automatic layout), the ones the user keeps ticked.
+    public string AbrirFaltantes(string nombre) {
+        string ruta = nombre == null ? Rutas.Disposicion : Rutas.DisposicionNombrada(nombre);
+        var faltan = disposicion.ProgramasQueFaltan(ruta, Firma());
+        if (faltan.Count == 0) return Textos.FaltanNinguno;
+        var elegidos = PanelAnclajes.ElegirProgramas(faltan);
+        if (elegidos == null || elegidos.Count == 0) return Textos.DisposicionCancelada;
+        int abiertos = 0;
+        foreach (string exe in elegidos) {
+            try {
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+                abiertos++;
+                Log("Se abre '" + exe + "' desde la disposición.");
+            } catch (Exception ex) { Log("No se pudo abrir '" + exe + "': " + ex.Message); }
+        }
+        return Textos.FaltanAbiertos(abiertos);
     }
 
     // Layouts kept under a name, next to the automatic one.
@@ -747,6 +782,15 @@ class Principal : Form {
                 var ventana = Nat.GetAncestor(Nat.GetForegroundWindow(), 2);
                 int resultado = AlternarConAtajo(ventana, true);
                 if (resultado != 0) Log("Win+Alt+A: no se pudo alternar la ventana (código " + resultado + ").");
+                return;
+            }
+            if (m.Msg == WM_HOTKEY && (m.WParam == new IntPtr(IdGuardar) || m.WParam == new IntPtr(IdRestaurar)) && bandeja != null) {
+                bool guardar = m.WParam == new IntPtr(IdGuardar);
+                // The restore asks questions: leave the hotkey message first.
+                BeginInvoke(new Action(delegate {
+                    try { bandeja.Aviso(guardar ? GuardarDisposicion() : RestaurarDisposicion()); }
+                    catch (Exception ex) { Log("Atajo de disposición: " + ex.Message); }
+                }));
                 return;
             }
             if (m.Msg != 0 && (m.Msg == msgAnclar || m.Msg == msgConsultar || m.Msg == msgAtajo || m.Msg == msgAnterior) && gestor != null) {
