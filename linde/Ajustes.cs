@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Xml;
 using Microsoft.Win32;
@@ -9,6 +10,7 @@ sealed class Ajustes {
     public bool Colocar = true;     // put a window where it was saved when its app opens it again
     public bool Todas;      // also record and recover windows that are not pinned
     public string Idioma = "";   // code of the interface language; "" follows Windows
+    public List<string> Excluidos = new List<string>();   // program names (exe) whose windows the saved layout never touches
     public bool Inicio;     // start with Windows; lives in the registry (see InicioWindows), not in ajustes.xml
 
     public static Ajustes Cargar(string ruta) {
@@ -23,6 +25,8 @@ sealed class Ajustes {
             ajustes.Colocar = doc.DocumentElement.GetAttribute("colocar") != "false";
             ajustes.Todas = doc.DocumentElement.GetAttribute("todas") == "true";
             ajustes.Idioma = doc.DocumentElement.GetAttribute("idioma");
+            foreach (XmlElement e in doc.DocumentElement.SelectNodes("excluido"))
+                if (e.InnerText.Trim().Length > 0) ajustes.Excluidos.Add(e.InnerText.Trim());
         } catch (Exception ex) { Principal.Log("No se pudieron leer los ajustes: " + ex.Message); }
         return ajustes;
     }
@@ -37,6 +41,11 @@ sealed class Ajustes {
         raiz.SetAttribute("colocar", XmlConvert.ToString(Colocar));
         raiz.SetAttribute("todas", XmlConvert.ToString(Todas));
         raiz.SetAttribute("idioma", Idioma ?? "");
+        foreach (string nombre in Excluidos) {
+            var e = doc.CreateElement("excluido");
+            e.InnerText = nombre;
+            raiz.AppendChild(e);
+        }
         doc.AppendChild(raiz);
         string temporal = ruta + ".tmp";
         doc.Save(temporal);

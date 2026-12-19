@@ -31,6 +31,12 @@ sealed class Disposicion {
         }
     }
 
+    // Programs (file names) the saved layout leaves alone: not saved, not read back, never moved by it.
+    public HashSet<string> Excluidos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    internal bool EsExcluido(string exe) {
+        return Excluidos.Count > 0 && !string.IsNullOrEmpty(exe) && Excluidos.Contains(Path.GetFileName(exe));
+    }
+
     readonly Dictionary<string, Dictionary<long, Sitio>> memoria = new Dictionary<string, Dictionary<long, Sitio>>();
     // Where the connected monitors are; tests replace it.
     public Func<List<Pantalla>> FuentePantallas = Pantallas.Leer;
@@ -127,7 +133,7 @@ sealed class Disposicion {
         foreach (XmlElement grupo in doc.DocumentElement.SelectNodes("monitores")) {
             if (grupo.GetAttribute("firma") != (conIdentidad ? firma : antigua)) continue;
             foreach (XmlElement nodo in grupo.SelectNodes("ventana")) {
-                if (nodo.GetAttribute("clase") == ClaseNucleo) continue;
+                if (nodo.GetAttribute("clase") == ClaseNucleo || EsExcluido(nodo.GetAttribute("exe"))) continue;
                 var s = new Sitio {
                     Exe = nodo.GetAttribute("exe"), Clase = nodo.GetAttribute("clase"), Titulo = nodo.GetAttribute("titulo")
                 };
@@ -294,6 +300,28 @@ sealed class Disposicion {
         return movidas;
     }
 
+    // Program file names known to the layout: saved in the layout file or with a window open now.
+    public List<string> Programas(string ruta) {
+        var nombres = new SortedDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        try {
+            if (File.Exists(ruta)) {
+                var doc = new XmlDocument { XmlResolver = null };
+                doc.Load(ruta);
+                foreach (XmlElement nodo in doc.DocumentElement.SelectNodes("monitores/ventana")) {
+                    string exe = nodo.GetAttribute("exe");
+                    if (exe.Length > 0 && nodo.GetAttribute("clase") != ClaseNucleo) nombres[Path.GetFileName(exe)] = true;
+                }
+            }
+        } catch (Exception) { }
+        foreach (IntPtr h in Ventanas(delegate { return true; })) {
+            uint pid;
+            Nat.GetWindowThreadProcessId(h, out pid);
+            string exe = Exe(pid);
+            if (exe.Length > 0 && Clase(h) != ClaseNucleo) nombres[Path.GetFileName(exe)] = true;
+        }
+        return new List<string>(nombres.Keys);
+    }
+
     // Internal shell windows (input panel, the inner half of Settings): never a place worth saving.
     const string ClaseNucleo = "Windows.UI.Core.CoreWindow";
     // Places kept by the last Guardar from programs that were not open.
@@ -319,8 +347,10 @@ sealed class Disposicion {
             if (s == null) continue;
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
+            string exeActual = Exe(pid);
+            if (EsExcluido(exeActual)) continue;
             var nodo = doc.CreateElement("ventana");
-            nodo.SetAttribute("exe", Exe(pid));
+            nodo.SetAttribute("exe", exeActual);
             nodo.SetAttribute("clase", Clase(h));
             nodo.SetAttribute("titulo", Titulo(h));
             Situar(s, h, pantallas);
@@ -353,7 +383,7 @@ sealed class Disposicion {
         Conservadas = 0;
         foreach (XmlNode v in previas) {
             var e = (XmlElement)v;
-            if (e.GetAttribute("clase") == ClaseNucleo || abiertos.Contains(e.GetAttribute("exe"))) continue;
+            if (e.GetAttribute("clase") == ClaseNucleo || EsExcluido(e.GetAttribute("exe")) || abiertos.Contains(e.GetAttribute("exe"))) continue;
             grupo.AppendChild(doc.ImportNode(e, true));
             Conservadas++;
         }
@@ -372,16 +402,28 @@ sealed class Disposicion {
 
     // Matches saved entries to open windows by program, window class and title. Ambiguous ones stay put.
     public int RestaurarGuardada(string ruta, string firma) {
+        var plan = PlanRestaurar(ruta, firma);
+        return plan == null ? -1 : Aplicar(plan);
+    }
+
+    // One open window and the saved place it would go back to.
+    public sealed class Par {
+        public IntPtr H;
+        public Sitio Sitio;
+    }
+
+    // What RestaurarGuardada would move, without moving anything; null when nothing is saved for these monitors.
+    public List<Par> PlanRestaurar(string ruta, string firma) {
         var pantallas = FuentePantallas();
         var guardadas = LeerGuardadas(ruta, firma, pantallas);
-        if (guardadas.Count == 0) return -1;
+        if (guardadas.Count == 0) return null;
+        var plan = new List<Par>();
         var abiertas = new Dictionary<IntPtr, Sitio>();
         foreach (IntPtr h in Ventanas(delegate { return true; })) {
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
             abiertas.Add(h, new Sitio { Exe = Exe(pid), Clase = Clase(h), Titulo = Titulo(h) });
         }
-        int movidas = 0;
         foreach (bool conTitulo in new[] { true, false }) {
             foreach (IntPtr h in new List<IntPtr>(abiertas.Keys)) {
                 var viva = abiertas[h];
@@ -394,13 +436,24 @@ sealed class Disposicion {
                     if (otra.Exe.Equals(viva.Exe, StringComparison.OrdinalIgnoreCase) && otra.Clase == viva.Clase &&
                         (!conTitulo || otra.Titulo == viva.Titulo)) rivales++;
                 if (rivales != 1) continue;
-                if (Colocar(h, Desplazar(posibles[0], pantallas))) movidas++;
-                if (MoverEscritorio(h) && posibles[0].Escritorio != Guid.Empty)
-                    MoverAEscritorio(h, posibles[0].Escritorio);
-                duenios[Clave(posibles[0])] = h.ToInt64();
+                plan.Add(new Par { H = h, Sitio = posibles[0] });
                 guardadas.Remove(posibles[0]);
                 abiertas.Remove(h);
             }
+        }
+        return plan;
+    }
+
+    // Moves the windows of a plan (or of the part of it the user kept). Returns how many were moved.
+    public int Aplicar(List<Par> plan) {
+        var pantallas = FuentePantallas();
+        int movidas = 0;
+        foreach (var par in plan) {
+            if (!Nat.IsWindow(par.H)) continue;
+            if (Colocar(par.H, Desplazar(par.Sitio, pantallas))) movidas++;
+            if (MoverEscritorio(par.H) && par.Sitio.Escritorio != Guid.Empty)
+                MoverAEscritorio(par.H, par.Sitio.Escritorio);
+            duenios[Clave(par.Sitio)] = par.H.ToInt64();
         }
         return movidas;
     }

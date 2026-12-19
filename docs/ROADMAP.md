@@ -2,6 +2,14 @@
 
 Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new. Version 1.6.1 stops a shutdown from emptying the saved layout.
 
+## Next (unreleased)
+
+- **Excluded programs**: Settings has a new "Excluded programs…" button with a list of every program the saved layout knows or that has a window open now. The windows of a ticked program are not saved, not read back and not moved by the saved layout (pinned windows are not affected: the pin decides). Stored as `<excluido>` entries in `ajustes.xml`.
+- **Preview before restoring the saved layout**: "Restaurar disposición" in the tray lists the windows that would move, with their desktop; untick any to leave it where it is. The matching is the same as before, split into `PlanRestaurar` and `Aplicar`.
+- **Messages in Linde's style**: the six message boxes (second copy, cannot open, panel errors…) are now Linde's own dialog instead of the standard Windows one.
+- **Translation check**: `pruebas.ps1` fails when a text with arguments drops one in some language or two controls of Settings share an Alt letter (it found two clashes in German and Italian).
+- Tests run in the winlab VM (see `_herramientas/winlab`), not on the physical PC, where PersistentWindows and FancyZones make the position checks flaky.
+
 ## 1.6.1 — A shutdown no longer empties the saved layout
 
 The first real restart with 1.6.0 (17 December 2026) resolved the virtual desktops by name correctly, but almost no window was put back: the layout saved when the session ended held only 4 windows (13 five minutes earlier), because Windows had already closed most apps, and saving replaced the whole section for those monitors. Now saving keeps the places of programs that have no window open at that moment (the log says "+ N de programas cerrados"), so only programs that are running refresh their places. The internal `Windows.UI.Core.CoreWindow` windows (input panel, the inner half of Settings) are no longer saved or placed: they made "Settings" jump between two places. Each start pass now logs how many windows it placed, left alone or found ambiguous. Tests: `pruebas.ps1` (run in the winlab VM) covers kept places, no duplicates and the CoreWindow filter. **Still to check**: a real restart with 1.6.1 (look for "Arranque, pasada" lines in the log).
@@ -23,7 +31,6 @@ On Windows 11 build 26300 (26H2) the virtual desktops keep their names between r
 | --- | --- |
 | **Check on real monitors**: mixed DPI, a remote session with another resolution and the physical cables. Sleep and wake, unplug and replug, minimized windows and positions kept per monitor arrangement are already checked (see below). | A transient single-screen state never overwrites the two-screen positions. |
 | **Try placing windows as apps reopen** in real use: an app that reopens several windows by itself (VS Code, Firefox) should get each one back in its own place and on its own desktop, asking before an ambiguous match. 1.5.0 also places the windows that were already open at start, without asking. | Reboot, open apps in another order, two windows of one app on different desktops. |
-| **Preview and per-app exclusions** for the saved layout. | A window deliberately left out stays where it is. |
 
 ## What is already checked
 
@@ -42,7 +49,7 @@ On Windows 11 build 26300 (26H2) the virtual desktops keep their names between r
 
 ## Smaller pending items
 
-- Error message boxes still use the standard Windows style.
+- Nothing pending in this list.
 
 ## When to switch
 

@@ -181,11 +181,13 @@ class Principal : Form {
         ajustes.Colocar = nuevos.Colocar;
         ajustes.Todas = nuevos.Todas;
         ajustes.Idioma = nuevos.Idioma;
+        ajustes.Excluidos = new List<string>(nuevos.Excluidos);
         Textos.Fijar(ajustes.Idioma);
         AplicarAjustes();
     }
 
     void AplicarAjustes() {
+        disposicion.Excluidos = new HashSet<string>(ajustes.Excluidos, StringComparer.OrdinalIgnoreCase);
         escritorios.RecordarOrden = ajustes.Orden;
         if (!ajustes.Monitores) { pasadaSiguiente = -1; congelado = apagadas; }
         if (ajustes.Atajo && !atajoRegistrado) {
@@ -575,9 +577,16 @@ class Principal : Form {
     }
 
     public string RestaurarDisposicion() {
-        int movidas = disposicion.RestaurarGuardada(Rutas.Disposicion, Firma());
+        var plan = disposicion.PlanRestaurar(Rutas.Disposicion, Firma());
+        if (plan == null) return Textos.DisposicionNoHay;
+        // The user sees what would move and can leave windows out (one the layout should not touch right now).
+        if (plan.Count > 0) {
+            plan = PanelAnclajes.PreguntarRestaurar(plan, NombreEscritorio);
+            if (plan == null) return Textos.DisposicionCancelada;
+        }
+        int movidas = disposicion.Aplicar(plan);
         Log("Disposicion restaurada: " + movidas + " ventanas movidas.");
-        return movidas < 0 ? Textos.DisposicionNoHay : Textos.DisposicionRecolocadas(movidas);
+        return Textos.DisposicionRecolocadas(movidas);
     }
 
     // One check a day, off the UI thread and after the start has settled.
@@ -748,8 +757,7 @@ class Principal : Form {
             ventana = Oculta();
         }
         if (ventana == IntPtr.Zero) {
-            MessageBox.Show(Textos.ResidenteIniciandose,
-                "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            PanelAnclajes.Mensaje(Textos.ResidenteIniciandose, false);
             return false;
         }
         uint pid;
@@ -760,21 +768,18 @@ class Principal : Form {
                 ruta = proceso.MainModule.FileName;
         } catch (Exception ex) {
             Log("No se pudo identificar la instancia activa: " + ex.Message);
-            MessageBox.Show(Textos.ResidenteEnMarcha,
-                "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            PanelAnclajes.Mensaje(Textos.ResidenteEnMarcha, false);
             return false;
         }
 
         if (!string.Equals(ruta, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) {
-            MessageBox.Show(Textos.ResidenteOtraCopia,
-                "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            PanelAnclajes.Mensaje(Textos.ResidenteOtraCopia, false);
             return false;
         }
 
         Nat.AllowSetForegroundWindow(pid);
         if (Nat.PostMessage(ventana, MsgAbrirPanel, IntPtr.Zero, IntPtr.Zero)) return true;
-        MessageBox.Show(Textos.ResidentePanelNoAbre,
-            "Linde", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        PanelAnclajes.Mensaje(Textos.ResidentePanelNoAbre, false);
         return false;
     }
 
@@ -801,6 +806,7 @@ class Principal : Form {
         }
         if (opcion != "--panel" && opcion != "--bandeja") return 3;
 
+        Application.EnableVisualStyles();
         CerrarVersionAnterior();
         bool nuevo;
         using (var mutex = new Mutex(true, "Local\\Linde", out nuevo)) {
@@ -816,8 +822,7 @@ class Principal : Form {
             } catch (Exception ex) {
                 Log("No se pudo abrir Linde: " + ex);
                 if (opcion == "--panel") {
-                    MessageBox.Show(Textos.ResidenteNoAbrir(LogPath),
-                        "Linde", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    PanelAnclajes.Mensaje(Textos.ResidenteNoAbrir(LogPath), true);
                 }
                 return 9;
             }

@@ -300,6 +300,31 @@ static class Pruebas {
             Verificar(segundo.IndexOf("titulo=\"Cerrada\"") == segundo.LastIndexOf("titulo=\"Cerrada\""),
                 "guardar otra vez no duplica el sitio conservado");
             File.Delete(archivoConserva);
+
+            // d) Un programa excluido no se guarda, no se lee y no conserva su sitio.
+            var excluye = new Disposicion();
+            excluye.FuentePantallas = delegate { return reales; };
+            string archivoExcluye = Path.ChangeExtension(ruta, ".excluye.xml");
+            if (File.Exists(archivoExcluye)) File.Delete(archivoExcluye);
+            File.WriteAllText(archivoExcluye, "<disposiciones><monitores firma=\"" + Esc(firma) + "\">" +
+                "<ventana exe=\"C:\\no-existe\\Cerrado.exe\" clase=\"Cerrada\" titulo=\"Cerrada\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+                "</monitores></disposiciones>");
+            excluye.Excluidos.Add("cerrado.EXE");
+            excluye.Guardar(archivoExcluye, firma);
+            Verificar(!File.ReadAllText(archivoExcluye).Contains("titulo=\"Cerrada\"") && excluye.Conservadas == 0,
+                "un programa excluido no conserva su sitio");
+            string exeProceso = Path.GetFileName(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName);
+            excluye.Excluidos.Clear();
+            excluye.Excluidos.Add(exeProceso);
+            excluye.Guardar(archivoExcluye, firma);
+            Verificar(!File.ReadAllText(archivoExcluye).Contains(exeProceso), "las ventanas de un programa excluido no se guardan");
+            Verificar(excluye.Programas(archivoExcluye).Count >= 0, "la lista de programas conocidos se puede pedir");
+            File.Delete(archivoExcluye);
+            string ajustesExcluye = Path.ChangeExtension(ruta, ".ajustesexcluye.xml");
+            new Ajustes { Excluidos = new List<string> { "a.exe", "b.exe" } }.Guardar(ajustesExcluye);
+            var releidos = Ajustes.Cargar(ajustesExcluye);
+            Verificar(releidos.Excluidos.Count == 2 && releidos.Excluidos[1] == "b.exe", "los programas excluidos se guardan en los ajustes");
+            File.Delete(ajustesExcluye);
         }
         Console.WriteLine("OK disposición antigua y nueva con escritorios renombrados");
     }
@@ -910,6 +935,8 @@ static class Pruebas {
     static void Idiomas() {
         var vacios = Textos.Vacios();
         Verificar(vacios.Count == 0, "todos los textos existen en los ocho idiomas: " + string.Join(", ", vacios.ToArray()));
+        var incoherencias = Textos.Incoherencias();
+        Verificar(incoherencias.Count == 0, "las traducciones son coherentes: " + string.Join("; ", incoherencias.ToArray()));
         Verificar(Textos.Resolver("de", "es") == "de", "la eleccion guardada manda");
         Verificar(Textos.Resolver("", "fr") == "fr", "sin eleccion se usa el idioma de Windows");
         Verificar(Textos.Resolver("xx", "yy") == "en", "un idioma desconocido cae al ingles");

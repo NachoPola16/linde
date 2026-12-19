@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -24,6 +26,9 @@ sealed class FormAjustes : VentanaLinde {
     readonly Font texto = new Font("Segoe UI", 10);
     readonly Font titulo = new Font("Segoe UI", 18, FontStyle.Bold);
     readonly Font versionFuente = new Font("Segoe UI", 10, FontStyle.Bold);
+    readonly Button excluir = Boton(Textos.AjustesExcluir);
+    readonly Label excluirResumen = new Label { Tag = "secundario", AutoSize = true, Margin = new Padding(10, 9, 3, 0) };
+    List<string> excluidos = new List<string>();
     bool comprobando, cerrado;
 
     public FormAjustes(Ajustes ajustes, Action<Ajustes> guardar) {
@@ -33,8 +38,8 @@ sealed class FormAjustes : VentanaLinde {
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        ClientSize = new Size(600, 700);
-        MinimumSize = new Size(560, 735);
+        ClientSize = new Size(600, 770);
+        MinimumSize = new Size(560, 805);
         MaximizeBox = false;
         MinimizeBox = false;
 
@@ -80,7 +85,7 @@ sealed class FormAjustes : VentanaLinde {
             aplicar.Enabled = atajo.Checked != ajustes.Atajo || orden.Checked != ajustes.Orden ||
                 monitores.Checked != ajustes.Monitores || colocar.Checked != ajustes.Colocar ||
                 todas.Checked != ajustes.Todas || inicio.Checked != ajustes.Inicio ||
-                IdiomaElegido() != (ajustes.Idioma ?? "");
+                IdiomaElegido() != (ajustes.Idioma ?? "") || !MismosProgramas(excluidos, ajustes.Excluidos);
             todas.Enabled = monitores.Checked;
         };
         atajo.CheckedChanged += cambio;
@@ -90,6 +95,7 @@ sealed class FormAjustes : VentanaLinde {
         todas.CheckedChanged += cambio;
         inicio.CheckedChanged += cambio;
         idioma.SelectedIndexChanged += cambio;
+        cambioExcluidos = delegate { cambio(this, EventArgs.Empty); };
         cambio(this, EventArgs.Empty);
         aplicar.Click += delegate { Guardar(); };
         AcceptButton = aplicar;
@@ -97,7 +103,7 @@ sealed class FormAjustes : VentanaLinde {
     }
 
     TableLayoutPanel Opciones() {
-        var opciones = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 13 };
+        var opciones = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 15 };
         opciones.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         // "" follows Windows; the rest are the languages Linde is written in, each under its own name.
         idioma.Items.Add(new OpcionIdioma("", Textos.IdiomaAutomatico));
@@ -116,6 +122,18 @@ sealed class FormAjustes : VentanaLinde {
         AgregarOpcion(opciones, colocar, Textos.AjustesColocarAyuda, 6);
         AgregarOpcion(opciones, todas, Textos.AjustesTodasAyuda, 8);
         AgregarOpcion(opciones, inicio, Textos.AjustesInicioAyuda, 10);
+        // Programs the saved layout leaves alone: a button, how many, and what it is for.
+        var filaExcluir = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(3, 0, 3, 0) };
+        excluir.Margin = new Padding(0, 4, 0, 0);
+        excluir.AccessibleDescription = Textos.AjustesExcluirAyuda;
+        excluir.Click += delegate { ElegirExcluidos(); };
+        filaExcluir.Controls.Add(excluir);
+        filaExcluir.Controls.Add(excluirResumen);
+        var ayudaExcluir = new Label { AutoSize = true, Text = Textos.AjustesExcluirAyuda, Tag = "secundario", Margin = new Padding(26, 4, 3, 12) };
+        opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        opciones.Controls.Add(filaExcluir, 0, 13);
+        opciones.Controls.Add(ayudaExcluir, 0, 14);
         return opciones;
     }
 
@@ -180,6 +198,24 @@ sealed class FormAjustes : VentanaLinde {
         public override string ToString() { return Nombre; }
     }
 
+    void ElegirExcluidos() {
+        var conocidos = new Disposicion().Programas(Rutas.Disposicion);
+        foreach (string e in excluidos) if (!conocidos.Contains(e, StringComparer.OrdinalIgnoreCase)) conocidos.Add(e);
+        conocidos.Sort(StringComparer.OrdinalIgnoreCase);
+        var nuevos = PanelAnclajes.ElegirExcluidos(conocidos, excluidos);
+        if (nuevos == null) return;
+        excluidos = nuevos;
+        ResumenExcluidos();
+        cambioExcluidos();
+    }
+
+    void ResumenExcluidos() { excluirResumen.Text = excluidos.Count == 0 ? "" : Textos.AjustesExcluirResumen(excluidos.Count); }
+    Action cambioExcluidos = delegate { };
+
+    static bool MismosProgramas(List<string> a, List<string> b) {
+        return new HashSet<string>(a, StringComparer.OrdinalIgnoreCase).SetEquals(b);
+    }
+
     string IdiomaElegido() {
         var opcion = idioma.SelectedItem as OpcionIdioma;
         return opcion == null ? "" : opcion.Codigo;
@@ -194,12 +230,15 @@ sealed class FormAjustes : VentanaLinde {
         colocar.Checked = ajustes.Colocar;
         todas.Checked = ajustes.Todas;
         inicio.Checked = ajustes.Inicio;
+        excluidos = new List<string>(ajustes.Excluidos);
+        ResumenExcluidos();
     }
 
     void Guardar() {
         try {
             guardar(new Ajustes { Atajo = atajo.Checked, Orden = orden.Checked, Monitores = monitores.Checked,
-                Colocar = colocar.Checked, Todas = todas.Checked, Inicio = inicio.Checked, Idioma = IdiomaElegido() });
+                Colocar = colocar.Checked, Todas = todas.Checked, Inicio = inicio.Checked, Idioma = IdiomaElegido(),
+                Excluidos = new List<string>(excluidos) });
             DialogResult = DialogResult.OK;
             Close();
         } catch (Exception ex) {

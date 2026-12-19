@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -592,6 +593,125 @@ sealed class PanelAnclajes : VentanaLinde {
         }
     }
 
+    // A message in Linde's own style, for the dialogs that used to be a plain MessageBox.
+    public static void Mensaje(string texto, bool error, IWin32Window dueno = null) {
+        using (var fuente = new Font("Segoe UI", 10))
+        using (var dialogo = new VentanaLinde {
+            Text = "Linde", StartPosition = dueno == null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent,
+            ClientSize = new Size(420, 120), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MaximizeBox = false, MinimizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
+            ShowInTaskbar = dueno == null, TopMost = dueno == null, AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
+        }) {
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.BotonAceptar, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            aceptar.DialogResult = DialogResult.OK;
+            dialogo.AcceptButton = aceptar;
+            dialogo.CancelButton = aceptar;
+            var etiqueta = new Label {
+                Text = texto, AutoSize = true, MaximumSize = new Size(440, 0), Margin = new Padding(3, 2, 3, 14),
+                AccessibleRole = error ? AccessibleRole.Alert : AccessibleRole.StaticText
+            };
+            var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
+            acciones.Controls.Add(aceptar);
+            var contenido = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(18) };
+            contenido.Controls.Add(etiqueta, 0, 0);
+            contenido.Controls.Add(acciones, 0, 1);
+            dialogo.Controls.Add(contenido);
+            TemaLinde.Pintar(dialogo);
+            dialogo.ActiveControl = aceptar;
+            if (dueno == null) dialogo.ShowDialog(); else dialogo.ShowDialog(dueno);
+        }
+    }
+
+    // The windows a restore would move: all ticked, untick the ones to leave. null = cancelled.
+    public static List<Disposicion.Par> PreguntarRestaurar(List<Disposicion.Par> plan, Func<Guid, string> escritorio) {
+        using (var fuente = new Font("Segoe UI", 10))
+        using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
+        using (var dialogo = new VentanaLinde {
+            Text = Textos.RestaurarTitulo, StartPosition = FormStartPosition.CenterScreen,
+            ClientSize = new Size(640, 460), MinimumSize = new Size(460, 320), ShowInTaskbar = true,
+            AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
+        }) {
+            var lista = new ListaEscritorios {
+                Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None,
+                CheckOnClick = true, AccessibleName = Textos.RestaurarPregunta
+            };
+            foreach (var par in plan) {
+                var s = par.Sitio;
+                string donde = !string.IsNullOrEmpty(s.NombreEscritorio) ? s.NombreEscritorio :
+                    (s.Escritorio == Guid.Empty ? "" : escritorio(s.Escritorio));
+                lista.Items.Add(new Opcion<Disposicion.Par>(par, s.Titulo + (donde.Length > 0 ? " · " + donde : "")), true);
+            }
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.RestaurarBoton, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            aceptar.DialogResult = DialogResult.OK;
+            var cancelar = new BotonTema { AutoSize = true, Text = Textos.AjustesCancelar, Padding = new Padding(9, 3, 9, 3) };
+            cancelar.DialogResult = DialogResult.Cancel;
+            dialogo.AcceptButton = aceptar;
+            dialogo.CancelButton = cancelar;
+            var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
+            acciones.Controls.Add(cancelar);
+            acciones.Controls.Add(aceptar);
+            var contenido = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16) };
+            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var pregunta = new Label { Text = Textos.RestaurarPregunta, AutoSize = true, Font = subtitulo, Margin = new Padding(3, 2, 3, 9) };
+            contenido.Controls.Add(pregunta, 0, 0);
+            contenido.Resize += delegate { pregunta.MaximumSize = new Size(Math.Max(1, contenido.ClientSize.Width - 40), 0); };
+            contenido.Controls.Add(lista, 0, 1);
+            contenido.Controls.Add(acciones, 0, 2);
+            dialogo.Controls.Add(contenido);
+            TemaLinde.Pintar(dialogo);
+            dialogo.ActiveControl = lista;
+            if (dialogo.ShowDialog() != DialogResult.OK) return null;
+            var elegidos = new List<Disposicion.Par>();
+            foreach (object o in lista.CheckedItems) elegidos.Add(((Opcion<Disposicion.Par>)o).Valor);
+            return elegidos;
+        }
+    }
+
+    // Which programs the layout leaves alone: every known program with a box, the excluded ones ticked. null = cancelled.
+    public static List<string> ElegirExcluidos(List<string> conocidos, List<string> excluidos) {
+        using (var fuente = new Font("Segoe UI", 10))
+        using (var subtitulo = new Font("Segoe UI", 11, FontStyle.Bold))
+        using (var dialogo = new VentanaLinde {
+            Text = Textos.ExcluirTitulo, StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(480, 480), MinimumSize = new Size(380, 320), ShowInTaskbar = false,
+            MaximizeBox = false, MinimizeBox = false, AutoScaleMode = AutoScaleMode.Dpi, Font = fuente
+        }) {
+            var lista = new ListaEscritorios {
+                Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None,
+                CheckOnClick = true, AccessibleName = Textos.ExcluirPregunta
+            };
+            foreach (string nombre in conocidos)
+                lista.Items.Add(nombre, excluidos.Contains(nombre, StringComparer.OrdinalIgnoreCase));
+            var aceptar = new BotonTema { AutoSize = true, Text = Textos.BotonAceptar, Padding = new Padding(9, 3, 9, 3), Tag = "primario" };
+            aceptar.DialogResult = DialogResult.OK;
+            var cancelar = new BotonTema { AutoSize = true, Text = Textos.AjustesCancelar, Padding = new Padding(9, 3, 9, 3) };
+            cancelar.DialogResult = DialogResult.Cancel;
+            dialogo.AcceptButton = aceptar;
+            dialogo.CancelButton = cancelar;
+            var acciones = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, 10, 0, 0) };
+            acciones.Controls.Add(cancelar);
+            acciones.Controls.Add(aceptar);
+            var contenido = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(16) };
+            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            contenido.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            contenido.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            contenido.Controls.Add(new Label { Text = Textos.ExcluirPregunta, AutoSize = true, Font = subtitulo, Margin = new Padding(3, 2, 3, 9) }, 0, 0);
+            contenido.Controls.Add(lista, 0, 1);
+            contenido.Controls.Add(acciones, 0, 2);
+            dialogo.Controls.Add(contenido);
+            TemaLinde.Pintar(dialogo);
+            dialogo.ActiveControl = lista;
+            if (dialogo.ShowDialog() != DialogResult.OK) return null;
+            var elegidos = new List<string>();
+            foreach (object o in lista.CheckedItems) elegidos.Add(o.ToString());
+            return elegidos;
+        }
+    }
+
     // A newer version was published: one small card at the bottom right, out of the way.
     public static bool PreguntarActualizacion(string version, string actual) {
         using (var fuente = new Font("Segoe UI", 10))
@@ -693,7 +813,7 @@ sealed class PanelAnclajes : VentanaLinde {
     }
 
     void MostrarError(string mensaje) {
-        MessageBox.Show(this, mensaje, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        Mensaje(mensaje, true, this);
     }
 
     protected override void Dispose(bool disposing) {

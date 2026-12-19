@@ -97,4 +97,50 @@ static partial class Textos {
         } finally { Actual = antes; }
         return vacios;
     }
+
+    // Mistakes a translator can make that Vacios does not see, for the tests. Returns "code:Name: what" for each:
+    //  - a text with arguments that drops one of them (the marker "ZQ" or 7777 must reach the result);
+    //  - two controls of the Settings window sharing the same Alt-letter in one language.
+    internal static List<string> Incoherencias() {
+        var problemas = new List<string>();
+        string antes = Actual;
+        var tipo = typeof(Textos);
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
+        var ajustes = new[] { "AjustesAtajo", "AjustesOrden", "AjustesMonitores", "AjustesColocar", "AjustesTodas", "AjustesInicio",
+            "AjustesExcluir", "AjustesGuardar", "AjustesBuscar", "AjustesRestaurar" };
+        try {
+            foreach (var i in Idiomas) {
+                Actual = i.Codigo;
+                foreach (var m in tipo.GetMethods(flags)) {
+                    if (m.ReturnType != typeof(string) || m.IsSpecialName || m.Name == "Resolver" || m.Name == "DeWindows") continue;
+                    var parametros = m.GetParameters();
+                    var args = new object[parametros.Length];
+                    bool valido = true;
+                    for (int k = 0; k < args.Length; k++) {
+                        if (parametros[k].ParameterType == typeof(string)) args[k] = "ZQ" + k;
+                        else if (parametros[k].ParameterType == typeof(int)) args[k] = 7770 + k;
+                        else valido = false;
+                    }
+                    if (!valido || args.Length == 0) continue;
+                    string texto = (string)m.Invoke(null, args);
+                    for (int k = 0; k < args.Length; k++)
+                        if (texto.IndexOf(args[k].ToString(), StringComparison.Ordinal) < 0)
+                            problemas.Add(i.Codigo + ":" + m.Name + ": falta el argumento " + k);
+                }
+                var usadas = new Dictionary<char, string>();
+                foreach (string nombre in ajustes) {
+                    var p = tipo.GetProperty(nombre, flags);
+                    if (p == null) { problemas.Add("?:" + nombre + ": no existe"); continue; }
+                    string texto = (string)p.GetValue(null, null);
+                    int pos = texto.IndexOf('&');
+                    if (pos < 0 || pos + 1 >= texto.Length) continue;
+                    char letra = char.ToUpperInvariant(texto[pos + 1]);
+                    string otro;
+                    if (usadas.TryGetValue(letra, out otro)) problemas.Add(i.Codigo + ":" + nombre + ": la letra " + letra + " ya es de " + otro);
+                    else usadas[letra] = nombre;
+                }
+            }
+        } finally { Actual = antes; }
+        return problemas;
+    }
 }
