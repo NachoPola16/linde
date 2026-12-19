@@ -171,6 +171,11 @@ sealed class Bandeja : IDisposable {
         Abrir();
     }
 
+    // The tooltip of the icon says when the layout was last saved (a NotifyIcon text holds 63 characters at most).
+    public void Estado(string texto) {
+        try { icono.Text = texto.Length > 63 ? texto.Substring(0, 63) : texto; } catch (Exception) { }
+    }
+
     public void Aviso(string mensaje) { icono.ShowBalloonTip(3000, "Linde", mensaje, ToolTipIcon.None); }
 
     void Avisar(Func<string> accion) {

@@ -258,6 +258,7 @@ class Principal : Form {
             }
         } catch (Exception ex) { Log("No se pudo conservar la disposición anterior: " + ex.Message); }
         int total = disposicion.Guardar(Rutas.Disposicion, Firma());
+        if (bandeja != null) bandeja.Estado(Textos.EstadoGuardada(DateTime.Now.ToString("t"), total));
         Log("Disposición guardada automáticamente (" + total + " ventanas" + (disposicion.Conservadas > 0 ? " + " + disposicion.Conservadas + " de programas cerrados" : "") + ")");
     }
 

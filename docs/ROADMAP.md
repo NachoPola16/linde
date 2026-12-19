@@ -9,6 +9,7 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - **Messages in Linde's style**: the six message boxes (second copy, cannot open, panel errors…) are now Linde's own dialog instead of the standard Windows one.
 - **Undo last restore**: the tray menu can put back the windows the last restore moved, exactly where they were just before it.
 - **Named layouts**: tray menu > "Saved layouts" keeps any number of layouts under a name (one file each in `disposiciones\`), each with Restore (with the same preview), Replace with the current layout and Delete, plus "Save the current layout as…". Prompted by what PersistentWindows (snapshots) and DisplayFusion (window position profiles) offer.
+- **Tray tooltip** says when the layout was last saved automatically and how many windows it held.
 - **Translation check**: `pruebas.ps1` fails when a text with arguments drops one in some language or two controls of Settings share an Alt letter (it found two clashes in German and Italian).
 - Tests run in the winlab VM (see `_herramientas/winlab`), not on the physical PC, where PersistentWindows and FancyZones make the position checks flaky.
 
