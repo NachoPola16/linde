@@ -64,7 +64,7 @@ On Windows 11 build 26300 (26H2) the virtual desktops keep their names between r
 
 ## Smaller pending items
 
-- Nothing pending in this list.
+- Microsoft Defender false positives (19-12-2026, caught by the home SOC at severity "Grave"): the test build `Pruebas.exe` as `Behavior:Win32/Persistence.A!ml` and the installer `Linde-Setup-x64.exe` as `Trojan:Win32/Bearfoos.A!ml`. Both are heuristics (`!ml`) on an unsigned binary. Submit them to Microsoft as false positives (<https://www.microsoft.com/wdsi/filesubmission>) and consider code signing before the installer reaches other users.
 
 ## When to switch
 
