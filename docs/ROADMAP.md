@@ -2,6 +2,18 @@
 
 Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new. Version 1.6.1 stops a shutdown from emptying the saved layout. Version 1.7.0 adds named layouts, a restore preview with undo, excluded programs and opening the programs that are missing.
 
+## 1.7.3 — Saved places that stay saved, and no dialog when a window opens
+
+A review of the code against the real log and layout of 16–22 December 2026.
+
+- **Opening a window never brings up Linde**: the "where was it?" dialog is gone. When several different saved places fit a new window it stays where it opened; when they are the same place it goes there.
+- **Minimized windows are saved** (and undone). Saving used to skip them and drop their earlier entry, so each automatic save could forget them.
+- **A badly written entry or a busy file no longer costs the layout**: only that entry is skipped, a locked file is waited for, and the `.anterior.xml` copy is no longer overwritten with a damaged one.
+- **Store apps keep their place after an update**, although their folder carries the version number.
+- **Closed programs are forgotten after 90 days** in the automatic layout; before, they piled up for ever.
+- **Explorer restarts no longer raise an exception** while pins are being checked.
+- A cancelled shutdown no longer skips the save at the next one, a sign-out with the screens off keeps the last good layout, and the log is rotated instead of deleted.
+
 ## 1.7.2 — A readable program name for Firefox
 
 - **A readable program name for Firefox**: Windows knows Firefox only by a hash, so the second line of a pinned window showed `308046B0AF4A39CB`. A hash-like id is now replaced by the process name of the open window (or the window class when it is closed), and the "Desktop" ending of packaged apps is dropped ("WhatsAppDesktop" becomes "WhatsApp").

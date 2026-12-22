@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Xml;
 
 // Positions of application windows, remembered per monitor arrangement, and saved layouts.
@@ -134,6 +136,11 @@ sealed class Disposicion {
             if (grupo.GetAttribute("firma") != (conIdentidad ? firma : antigua)) continue;
             foreach (XmlElement nodo in grupo.SelectNodes("ventana")) {
                 if (nodo.GetAttribute("clase") == ClaseNucleo || EsExcluido(nodo.GetAttribute("exe"))) continue;
+                int[] n = Enteros(nodo.GetAttribute("sitio"), 9);
+                if (n == null) {
+                    Principal.Log("Disposicion: se salta una entrada mal escrita ('" + nodo.GetAttribute("titulo") + "').");
+                    continue;
+                }
                 var s = new Sitio {
                     Exe = nodo.GetAttribute("exe"), Clase = nodo.GetAttribute("clase"), Titulo = nodo.GetAttribute("titulo")
                 };
@@ -146,13 +153,12 @@ sealed class Disposicion {
                 if (nodo.HasAttribute("indice") &&
                     int.TryParse(nodo.GetAttribute("indice"), NumberStyles.Integer, CultureInfo.InvariantCulture, out indice))
                     s.IndiceEscritorio = indice;
-                var n = Array.ConvertAll(nodo.GetAttribute("sitio").Split(','), v => int.Parse(v, CultureInfo.InvariantCulture));
                 s.L = n[0]; s.T = n[1]; s.W = n[2]; s.H = n[3]; s.Maximizada = n[4] == 1;
                 s.Wp.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
                 s.Wp.showCmd = 1;
                 s.Wp.rcNormalPosition = new RECT { Left = n[5], Top = n[6], Right = n[7], Bottom = n[8] };
-                if (nodo.HasAttribute("monitor") && nodo.HasAttribute("origen")) {
-                    var o = Array.ConvertAll(nodo.GetAttribute("origen").Split(','), v => int.Parse(v, CultureInfo.InvariantCulture));
+                int[] o = Enteros(nodo.GetAttribute("origen"), 2);
+                if (nodo.HasAttribute("monitor") && o != null) {
                     s.Mon = nodo.GetAttribute("monitor"); s.Ox = o[0]; s.Oy = o[1];
                 }
                 guardadas.Add(s);
@@ -196,6 +202,29 @@ sealed class Disposicion {
     // One saved place, told apart from the others by everything the layout stores about it.
     static string Clave(Sitio s) {
         return s.Exe + "|" + s.Clase + "|" + s.Titulo + "|" + s.L + "," + s.T + "," + s.W + "x" + s.H;
+    }
+
+    // Exactly `cuantos` integers separated by commas, or null.
+    static int[] Enteros(string texto, int cuantos) {
+        string[] partes = texto.Split(',');
+        if (partes.Length != cuantos) return null;
+        var valores = new int[cuantos];
+        for (int i = 0; i < cuantos; i++)
+            if (!int.TryParse(partes[i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out valores[i])) return null;
+        return valores;
+    }
+
+    // Where a minimized window will come back to. rcNormalPosition is relative to the work area of its
+    // monitor, the rest of the layout to the screen.
+    static Sitio LeerMinimizada(IntPtr h) {
+        var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf(typeof(WINDOWPLACEMENT)) };
+        if (!Nat.GetWindowPlacement(h, ref wp)) return null;
+        RECT r = wp.rcNormalPosition;
+        if (r.Right <= r.Left || r.Bottom <= r.Top) return null;
+        int dx, dy;
+        Pantallas.MargenDeTrabajo(h, out dx, out dy);
+        return new Sitio { L = r.Left + dx, T = r.Top + dy, W = r.Right - r.Left, H = r.Bottom - r.Top,
+            Maximizada = (wp.flags & 2) != 0, Minimizada = true, Wp = wp };   // WPF_RESTORETOMAXIMIZED
     }
 
     static Sitio Leer(IntPtr h) {
@@ -258,7 +287,8 @@ sealed class Disposicion {
         var ahora = Leer(h);
         if (ahora == null) return false;
         int desvio = Math.Abs(ahora.L - s.L) + Math.Abs(ahora.T - s.T) + Math.Abs(ahora.W - s.W) + Math.Abs(ahora.H - s.H);
-        if (ahora.Maximizada == s.Maximizada && desvio <= 4) return false;
+        // A maximized window fills its monitor: what matters is which one, not the saved rectangle.
+        if (ahora.Maximizada == s.Maximizada && (desvio <= 4 || s.Maximizada && Pantallas.Mismo(h, s))) return false;
         if (s.Maximizada) {
             IntPtr foco = Nat.GetForegroundWindow();
             if (ahora.Maximizada) Nat.ShowWindow(h, 4);      // SW_SHOWNOACTIVATE
@@ -322,6 +352,13 @@ sealed class Disposicion {
         return new List<string>(nombres.Keys);
     }
 
+    // A Store app lives in a folder named after its version, which changes with every update.
+    static readonly Regex VersionDePaquete = new Regex(@"(\\WindowsApps\\[^\\_]+)_[^\\]*_([^\\_]+\\)", RegexOptions.IgnoreCase);
+    internal static string Programa(string exe) { return VersionDePaquete.Replace(exe ?? "", "$1_$2"); }
+    internal static bool MismoPrograma(string a, string b) {
+        return string.Equals(Programa(a), Programa(b), StringComparison.OrdinalIgnoreCase);
+    }
+
     static readonly HashSet<string> ProgramasDeSistema = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
         "ApplicationFrameHost.exe", "explorer.exe", "TextInputHost.exe", "SystemSettings.exe", "ShellExperienceHost.exe",
         "StartMenuExperienceHost.exe", "SearchHost.exe", "LockApp.exe", "dwm.exe", "taskmgr.exe", "linde.exe"
@@ -335,11 +372,11 @@ sealed class Disposicion {
         foreach (IntPtr h in Ventanas(delegate { return true; })) {
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
-            abiertos.Add(Exe(pid));
+            abiertos.Add(Programa(Exe(pid)));
         }
         var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in LeerGuardadas(ruta, firma, FuentePantallas())) {
-            if (string.IsNullOrEmpty(s.Exe) || abiertos.Contains(s.Exe) || !vistos.Add(s.Exe)) continue;
+            if (string.IsNullOrEmpty(s.Exe) || abiertos.Contains(Programa(s.Exe)) || !vistos.Add(Programa(s.Exe))) continue;
             if (ProgramasDeSistema.Contains(Path.GetFileName(s.Exe)) || !File.Exists(s.Exe)) continue;
             faltan.Add(s.Exe);
         }
@@ -351,18 +388,33 @@ sealed class Disposicion {
     const string ClaseNucleo = "Windows.UI.Core.CoreWindow";
     // Places kept by the last Guardar from programs that were not open.
     public int Conservadas;
+    public const int CaducidadDias = 90;
+    public Func<DateTime> Hoy = () => DateTime.Now;   // tests replace it
+
+    // Keeps the current file as *.anterior.xml, after making sure it can be read: a damaged one must not
+    // overwrite the copy that would replace it.
+    internal static void ConservarAnterior(string ruta) {
+        if (Cargar(ruta) != null) File.Copy(ruta, Path.ChangeExtension(ruta, ".anterior.xml"), true);
+    }
 
     // Reads a layout file. null when it does not exist or cannot be read. A damaged file is set aside as
     // *.corrupta.xml (never lost) and the previous automatic copy (*.anterior.xml) takes its place when it is sound,
     // so one bad write does not leave the layout unusable for good.
+    // A file that is only busy is not damaged: it is waited for and, if it stays busy, the error goes up.
     internal static XmlDocument Cargar(string ruta) {
         if (!File.Exists(ruta)) return null;
         try {
-            var doc = new XmlDocument { XmlResolver = null };
-            doc.Load(ruta);
-            if (doc.DocumentElement == null) throw new XmlException("sin elemento raíz");
-            return doc;
-        } catch (Exception ex) {
+            for (int intento = 0; ; intento++) {
+                try {
+                    var doc = new XmlDocument { XmlResolver = null };
+                    doc.Load(ruta);
+                    return doc;
+                } catch (IOException) {
+                    if (intento >= 5) throw;
+                    Thread.Sleep(100);
+                }
+            }
+        } catch (XmlException ex) {
             Principal.Log("La disposición guardada está dañada (" + ex.Message + "); se aparta como .corrupta.xml.");
             try { File.Copy(ruta, Path.ChangeExtension(ruta, ".corrupta.xml"), true); File.Delete(ruta); } catch (Exception) { }
             string anterior = Path.ChangeExtension(ruta, ".anterior.xml");
@@ -382,7 +434,9 @@ sealed class Disposicion {
     }
 
     // Writes where every window is right now, replacing the saved layout of these monitors only.
-    public int Guardar(string ruta, string firma) {
+    // caducar: forget closed programs not seen for CaducidadDias (only the automatic layout does).
+    public int Guardar(string ruta, string firma, bool caducar = false) {
+        string hoy = Hoy().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var doc = Cargar(ruta) ?? new XmlDocument { XmlResolver = null };
         if (doc.DocumentElement == null) doc.AppendChild(doc.CreateElement("disposiciones"));
         var previas = new List<XmlNode>();
@@ -396,7 +450,7 @@ sealed class Disposicion {
         var pantallas = FuentePantallas();
         int total = 0;
         foreach (IntPtr h in Ventanas(delegate { return true; })) {
-            var s = Leer(h);
+            var s = Nat.IsIconic(h) ? LeerMinimizada(h) : Leer(h);
             if (s == null) continue;
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
@@ -422,6 +476,7 @@ sealed class Disposicion {
             }
             var r = s.Wp.rcNormalPosition;
             nodo.SetAttribute("sitio", Numeros(s.L, s.T, s.W, s.H, s.Maximizada ? 1 : 0, r.Left, r.Top, r.Right, r.Bottom));
+            nodo.SetAttribute("visto", hoy);
             grupo.AppendChild(nodo);
             total++;
         }
@@ -431,12 +486,16 @@ sealed class Disposicion {
         foreach (IntPtr h in Ventanas(delegate { return true; })) {
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
-            abiertos.Add(Exe(pid));
+            abiertos.Add(Programa(Exe(pid)));
         }
         Conservadas = 0;
         foreach (XmlNode v in previas) {
             var e = (XmlElement)v;
-            if (e.GetAttribute("clase") == ClaseNucleo || EsExcluido(e.GetAttribute("exe")) || abiertos.Contains(e.GetAttribute("exe"))) continue;
+            if (e.GetAttribute("clase") == ClaseNucleo || EsExcluido(e.GetAttribute("exe")) || abiertos.Contains(Programa(e.GetAttribute("exe")))) continue;
+            DateTime visto;
+            if (!DateTime.TryParseExact(e.GetAttribute("visto"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out visto))
+                e.SetAttribute("visto", hoy);   // saved by an earlier version: it starts counting now
+            else if (caducar && (Hoy().Date - visto).TotalDays > CaducidadDias) continue;
             grupo.AppendChild(doc.ImportNode(e, true));
             Conservadas++;
         }
@@ -480,13 +539,13 @@ sealed class Disposicion {
         foreach (bool conTitulo in new[] { true, false }) {
             foreach (IntPtr h in new List<IntPtr>(abiertas.Keys)) {
                 var viva = abiertas[h];
-                Predicate<Sitio> igual = s => s.Exe.Equals(viva.Exe, StringComparison.OrdinalIgnoreCase) &&
+                Predicate<Sitio> igual = s => MismoPrograma(s.Exe, viva.Exe) &&
                     s.Clase == viva.Clase && (!conTitulo || s.Titulo == viva.Titulo);
                 var posibles = guardadas.FindAll(igual);
                 if (posibles.Count != 1) continue;
                 int rivales = 0;
                 foreach (var otra in abiertas.Values)
-                    if (otra.Exe.Equals(viva.Exe, StringComparison.OrdinalIgnoreCase) && otra.Clase == viva.Clase &&
+                    if (MismoPrograma(otra.Exe, viva.Exe) && otra.Clase == viva.Clase &&
                         (!conTitulo || otra.Titulo == viva.Titulo)) rivales++;
                 if (rivales != 1) continue;
                 plan.Add(new Par { H = h, Sitio = posibles[0] });
@@ -504,7 +563,7 @@ sealed class Disposicion {
         var previo = new List<Previo>();
         foreach (var par in plan) {
             if (!Nat.IsWindow(par.H)) continue;
-            var antes = Leer(par.H);
+            var antes = Nat.IsIconic(par.H) ? LeerMinimizada(par.H) : Leer(par.H);
             if (antes != null) previo.Add(new Previo { H = par.H, Sitio = antes, Escritorio = EscritorioDe(par.H) });
             if (Colocar(par.H, Desplazar(par.Sitio, pantallas))) movidas++;
             if (MoverEscritorio(par.H) && par.Sitio.Escritorio != Guid.Empty)
@@ -574,7 +633,7 @@ sealed class Disposicion {
         uint pid;
         Nat.GetWindowThreadProcessId(h, out pid);
         string exe = Exe(pid), clase = Clase(h), titulo = Titulo(h);
-        var iguales = guardadas.FindAll(s => s.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase) && s.Clase == clase);
+        var iguales = guardadas.FindAll(s => MismoPrograma(s.Exe, exe) && s.Clase == clase);
         foreach (string clave in new List<string>(duenios.Keys))
             if (!Nat.IsWindow(new IntPtr(duenios[clave]))) duenios.Remove(clave);
         var libres = iguales.FindAll(delegate(Sitio s) {
@@ -591,7 +650,7 @@ sealed class Disposicion {
         foreach (IntPtr w in Ventanas(delegate(IntPtr x) { return x != h; })) {
             uint p;
             Nat.GetWindowThreadProcessId(w, out p);
-            if (Clase(w) == clase && Exe(p).Equals(exe, StringComparison.OrdinalIgnoreCase)) otros.Add(Titulo(w));
+            if (Clase(w) == clase && MismoPrograma(Exe(p), exe)) otros.Add(Titulo(w));
         }
         // A place whose title is exactly that of another open window belongs to that window.
         libres = libres.FindAll(s => !otros.Contains(s.Titulo));
@@ -610,6 +669,14 @@ sealed class Disposicion {
         if (inicio == null || DateTime.Now - inicio.Value > VentanaDeReapertura) return candidatas;
         candidatas.Add(libres[0]);
         return candidatas;
+    }
+
+    // The place to use when the candidates agree on it (the same rectangle and desktop), null when they differ.
+    internal static Sitio Unica(List<Sitio> candidatas) {
+        if (candidatas.Count == 0) return null;
+        var a = candidatas[0];
+        return candidatas.TrueForAll(s => s.L == a.L && s.T == a.T && s.W == a.W && s.H == a.H &&
+            s.Maximizada == a.Maximizada && s.Escritorio == a.Escritorio) ? a : null;
     }
 
     // Puts a window that just opened where it was, and back on its virtual desktop when its pins allow it.
@@ -686,6 +753,24 @@ static class Pantallas {
     public static Pantalla De(IntPtr ventana, List<Pantalla> pantallas) {
         IntPtr hm = MonitorFromWindow(ventana, 2);   // MONITOR_DEFAULTTONEAREST
         return pantallas.Find(p => p.H == hm);
+    }
+
+    // How far the work area of the window's monitor starts from the monitor itself (a taskbar on the top or left).
+    public static void MargenDeTrabajo(IntPtr ventana, out int dx, out int dy) {
+        dx = dy = 0;
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)) };
+        if (!GetMonitorInfo(MonitorFromWindow(ventana, 2), ref info)) return;
+        dx = info.rcWork.Left - info.rcMonitor.Left;
+        dy = info.rcWork.Top - info.rcMonitor.Top;
+    }
+
+    // True when the centre of the saved place is on the monitor the window is on.
+    public static bool Mismo(IntPtr ventana, Disposicion.Sitio s) {
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)) };
+        if (!GetMonitorInfo(MonitorFromWindow(ventana, 2), ref info)) return false;
+        int x = s.L + s.W / 2, y = s.T + s.H / 2;
+        RECT r = info.rcMonitor;
+        return x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom;
     }
 
     // Which monitors are connected and at what resolution, wherever Windows puts them.

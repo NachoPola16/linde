@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.3.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -65,7 +65,7 @@ static class Nat {
 class Principal : Form {
     const string TituloOculta = "LindeOculta";
     const uint WM_HOTKEY = 0x312, WM_DISPLAYCHANGE = 0x7E, WM_POWERBROADCAST = 0x218, WM_WTSSESSION_CHANGE = 0x2B1, WM_APP = 0x8000;
-    const uint WM_QUERYENDSESSION = 0x0011;
+    const uint WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016;
     const int IdAtajo = 1, IdGuardar = 2, IdRestaurar = 3;
     const uint ModAlt = 1, ModWin = 8, ModSinRepetir = 0x4000;
     static readonly uint MsgAbrirPanel = Nat.RegisterWindowMessage("Linde.AbrirPanel.v1");
@@ -124,8 +124,18 @@ class Principal : Form {
     public static void Log(string m) {
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+            GirarLog(LogPath, 300000);
             File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + m + "\r\n", Encoding.UTF8);
         } catch (Exception) { }
+    }
+
+    // One earlier log is kept: what happened just before a restart is still there after it.
+    internal static void GirarLog(string ruta, long limite) {
+        var actual = new FileInfo(ruta);
+        if (!actual.Exists || actual.Length <= limite) return;
+        string anterior = ruta + ".1";
+        File.Delete(anterior);
+        File.Move(ruta, anterior);
     }
 
     public Principal() {
@@ -264,20 +274,17 @@ class Principal : Form {
     void Autoguardar() {
         // El autoguardado no debe ser la única versión de la disposición: si un arranque no pudo
         // colocar alguna ventana, la copia anterior permite recuperar los escritorios buenos.
-        try {
-            if (File.Exists(Rutas.Disposicion)) {
-                string anterior = Path.ChangeExtension(Rutas.Disposicion, ".anterior.xml");
-                File.Copy(Rutas.Disposicion, anterior, true);
-            }
-        } catch (Exception ex) { Log("No se pudo conservar la disposición anterior: " + ex.Message); }
-        int total = disposicion.Guardar(Rutas.Disposicion, Firma());
+        try { Disposicion.ConservarAnterior(Rutas.Disposicion); }
+        catch (Exception ex) { Log("No se pudo conservar la disposición anterior: " + ex.Message); }
+        int total = disposicion.Guardar(Rutas.Disposicion, Firma(), true);
         if (bandeja != null) bandeja.Estado(Textos.EstadoGuardada(DateTime.Now.ToString("t"), total));
         Log("Disposición guardada automáticamente (" + total + " ventanas" + (disposicion.Conservadas > 0 ? " + " + disposicion.Conservadas + " de programas cerrados" : "") + ")");
     }
 
     void AutoguardarAlSalir() {
         if (ajustes == null || !ajustes.Colocar) return;
-        if (guardadoAlSalir) return;
+        // With the screens off or half restored the windows are not where the user left them.
+        if (guardadoAlSalir || congelado || pasadaSiguiente >= 0) return;
         guardadoAlSalir = true;
         try { Autoguardar(); }
         catch (Exception ex) { Log("No se pudo guardar la disposición al cerrar la sesión: " + ex.Message); }
@@ -362,15 +369,16 @@ class Principal : Form {
             else atendidas.Add(atender);
             return;
         }
-        var elegida = candidatas[0];
-        if (candidatas.Count > 1) {
-            int indice = PanelAnclajes.PreguntarSitio(candidatas, NombreEscritorio);
-            if (indice < 0) {
+        var elegida = Disposicion.Unica(candidatas);
+        if (elegida == null) {
+            // Several different places: opening a window never raises a question, it stays where it opened.
+            if (c.Intento == 0)
+                cola.Add(new Colocacion { H = h, Cuando = DateTime.Now.AddMilliseconds(2500), Intento = 2 });
+            else {
                 atendidas.Add(atender);
-                Log("Ventana ambigua: se deja donde se abrió ('" + elegida.Titulo + "')");
-                return;
+                Log("Ventana ambigua: se deja donde se abrió ('" + candidatas[0].Titulo + "')");
             }
-            elegida = candidatas[indice];
+            return;
         }
         disposicion.ColocarAlAbrir(h, elegida, !anclada);
         // Apps such as VS Code set their own geometry a moment after showing: check once more when nobody is using it.
@@ -416,14 +424,15 @@ class Principal : Form {
             if (!Nat.IsWindow(h)) continue;
             var candidatas = disposicion.Candidatas(Rutas.Disposicion, firma, h);
             if (candidatas.Count == 0) { sinSitio++; continue; }
-            if (candidatas.Count > 1) {
+            var unica = Disposicion.Unica(candidatas);
+            if (unica == null) {
                 atendidas.Add(clave);
                 ambiguas++;
                 Log("Ventana ambigua al arrancar: se deja donde se abrió ('" + candidatas[0].Titulo + "')");
                 continue;
             }
             bool anclada = gestor.Activas.Contains(h);
-            disposicion.ColocarAlAbrir(h, candidatas[0], !anclada);
+            disposicion.ColocarAlAbrir(h, unica, !anclada);
             atendidas.Add(clave);
             colocadas++;
         }
@@ -462,14 +471,17 @@ class Principal : Form {
         IntPtr view = IntPtr.Zero;
         try {
             if (pins == null) InitCom();
-            if (pins == null) return null;
-            int hr = views.GetViewForHwnd(h, out view);
+            // COM calls pump messages: TaskbarCreated can clear the fields halfway through this method.
+            IPinnedApps anclajes = pins;
+            IAppViewColl vistas = views;
+            if (anclajes == null || vistas == null) return null;
+            int hr = vistas.GetViewForHwnd(h, out view);
             if (hr >= 0 && view != IntPtr.Zero) {
                 bool actual;
-                hr = pins.IsViewPinned(view, out actual);
+                hr = anclajes.IsViewPinned(view, out actual);
                 if (hr >= 0) {
                     if (!nuevo.HasValue || actual == nuevo.Value) return actual;
-                    hr = nuevo.Value ? pins.PinView(view) : pins.UnpinView(view);
+                    hr = nuevo.Value ? anclajes.PinView(view) : anclajes.UnpinView(view);
                     if (hr >= 0) return nuevo;
                 }
             }
@@ -805,6 +817,7 @@ class Principal : Form {
             }
             if (m.Msg == msgTaskbarCreated && msgTaskbarCreated != 0) { pins = null; views = null; if (escritorios != null) escritorios.Reiniciar(); Log("El Explorador se ha reiniciado (TaskbarCreated): se vuelve a pedir el COM"); }
             else if (m.Msg == WM_QUERYENDSESSION) AutoguardarAlSalir();   // el resultado del mensaje no se toca
+            else if (m.Msg == WM_ENDSESSION && m.WParam == IntPtr.Zero) guardadoAlSalir = false;   // apagado cancelado
             else if (m.Msg == WM_DISPLAYCHANGE) Evento("cambio de monitores", true);
             else if (m.Msg == WM_WTSSESSION_CHANGE && m.WParam.ToInt32() == 8) Evento("sesion desbloqueada", true);
             else if (m.Msg == WM_POWERBROADCAST && m.WParam.ToInt64() == 0x8013) {
@@ -888,7 +901,6 @@ class Principal : Form {
         bool nuevo;
         using (var mutex = new Mutex(true, "Local\\Linde", out nuevo)) {
             if (!nuevo) return opcion == "--bandeja" || AbrirEnInstanciaExistente() ? 0 : 1;
-            try { if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 300000) File.Delete(LogPath); } catch (Exception) { }
             Application.EnableVisualStyles();
             try {
                 Rutas.Preparar();

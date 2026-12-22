@@ -1004,6 +1004,144 @@ static class Pruebas {
         Console.WriteLine("OK languages");
     }
 
+    static string[] SitioGuardado(string archivo, string titulo) {
+        var doc = new XmlDocument();
+        doc.Load(archivo);
+        foreach (XmlElement nodo in doc.DocumentElement.SelectNodes("monitores/ventana"))
+            if (nodo.GetAttribute("titulo") == titulo) return nodo.GetAttribute("sitio").Split(',');
+        return null;
+    }
+
+    static bool EstaEn(IntPtr h, int x, int y) {
+        RECT r;
+        Nat.GetWindowRect(h, out r);
+        return !Nat.IsIconic(h) && r.Left == x && r.Top == y;
+    }
+
+    // What made saved places get lost: minimized windows, a bad entry, a busy file.
+    static void SitiosQueNoSePierden(string ruta) {
+        var reales = Pantallas.Leer();
+        string firma = Pantallas.Firma(reales);
+        var disposicion = new Disposicion();
+        string archivo = Path.ChangeExtension(ruta, ".minimizada.xml");
+        using (var ventana = new ProcesoVentana("Minimizada")) {
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 150, 160, 400, 250, 0x14);
+            Thread.Sleep(150);
+            Nat.ShowWindow(ventana.Handle, 6);
+            Thread.Sleep(200);
+            disposicion.Guardar(archivo, firma);
+            var sitio = SitioGuardado(archivo, "Minimizada");
+            Verificar(sitio != null, "una ventana minimizada se guarda");
+            Verificar(sitio[0] == "150" && sitio[1] == "160" && sitio[2] == "400" && sitio[3] == "250" && sitio[4] == "0",
+                "con el sitio al que volveria: " + string.Join(",", sitio));
+            SoloDisposicion(archivo, "Minimizada");
+            Nat.ShowWindow(ventana.Handle, 9);
+            Thread.Sleep(200);
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 40, 50, 400, 250, 0x14);
+            Thread.Sleep(150);
+            disposicion.RestaurarGuardada(archivo, firma);
+            Hasta(delegate { return EstaEn(ventana.Handle, 150, 160); }, "lo guardado minimizado devuelve la ventana a su sitio");
+
+            // Undo of a restore that only changed where a minimized window will come back to.
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 40, 50, 400, 250, 0x14);
+            Thread.Sleep(150);
+            Nat.ShowWindow(ventana.Handle, 6);
+            Thread.Sleep(200);
+            disposicion.RestaurarGuardada(archivo, firma);
+            Verificar(disposicion.Deshacer() == 1, "deshacer alcanza tambien a una ventana minimizada");
+            Nat.ShowWindow(ventana.Handle, 9);
+            Hasta(delegate { return EstaEn(ventana.Handle, 40, 50); }, "y vuelve a donde estaba antes de restaurar");
+
+            // Maximized and then minimized: still maximized, and restoring it again moves nothing.
+            Nat.ShowWindow(ventana.Handle, 3);
+            Thread.Sleep(250);
+            Nat.ShowWindow(ventana.Handle, 6);
+            Thread.Sleep(200);
+            disposicion.Guardar(archivo, firma);
+            sitio = SitioGuardado(archivo, "Minimizada");
+            Verificar(sitio != null && sitio[4] == "1", "una ventana maximizada y minimizada se guarda como maximizada");
+            SoloDisposicion(archivo, "Minimizada");
+            Nat.ShowWindow(ventana.Handle, 9);
+            Thread.Sleep(250);
+            Verificar(Nat.IsZoomed(ventana.Handle), "vuelve maximizada");
+            Verificar(disposicion.RestaurarGuardada(archivo, firma) == 0, "una ventana ya maximizada en su monitor no se toca");
+        }
+        File.Delete(archivo);
+
+        // One entry with nonsense in it does not take the rest of the layout with it.
+        string abrible = Path.Combine(Environment.SystemDirectory, "where.exe");
+        string rota = Path.ChangeExtension(ruta, ".rota.xml");
+        File.WriteAllText(rota, "<disposiciones><monitores firma=\"" + Esc(firma) + "\">" +
+            "<ventana exe=\"C:\\x\\roto.exe\" clase=\"R\" titulo=\"R\" sitio=\"a,b\" />" +
+            "<ventana exe=\"C:\\x\\origen.exe\" clase=\"R\" titulo=\"O\" monitor=\"m\" origen=\"0\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+            "<ventana exe=\"" + Esc(abrible) + "\" clase=\"A\" titulo=\"A\" sitio=\"10,10,300,200,0,10,10,310,210\" />" +
+            "</monitores></disposiciones>");
+        var faltan = new Disposicion().ProgramasQueFaltan(rota, firma);
+        Verificar(faltan.Count == 1 && faltan[0] == abrible, "una entrada mal escrita no arrastra a las demas");
+
+        // A file another program is reading for a moment is not a damaged file.
+        var ocupado = new FileStream(rota, FileMode.Open, FileAccess.Read, FileShare.None);
+        var suelta = new Thread(delegate() { Thread.Sleep(150); ocupado.Dispose(); });
+        suelta.Start();
+        Verificar(Disposicion.Cargar(rota) != null, "se espera a que el fichero quede libre");
+        suelta.Join();
+        using (new FileStream(rota, FileMode.Open, FileAccess.Read, FileShare.None)) {
+            bool fallo = false;
+            try { Disposicion.Cargar(rota); } catch (IOException) { fallo = true; }
+            Verificar(fallo, "un fichero que sigue ocupado avisa en vez de darse por perdido");
+        }
+        Verificar(File.Exists(rota) && !File.Exists(Path.ChangeExtension(rota, ".corrupta.xml")), "y no se aparta como corrupto");
+        File.Delete(rota);
+
+        // A Store app moves to a new folder with every update: it is still the same program.
+        string tienda = "C:\\Program Files\\WindowsApps\\5319275A.WhatsAppDesktop_2.2647.101.0_x64__cv1g1gvanyjgm\\WhatsApp.Root.exe";
+        Verificar(Disposicion.MismoPrograma(tienda, tienda.Replace("2647", "2648")), "la version del paquete no cuenta");
+        Verificar(!Disposicion.MismoPrograma(tienda, tienda.Replace("cv1g1gvanyjgm", "otro")), "otro editor es otro programa");
+        Verificar(!Disposicion.MismoPrograma("C:\\a\\app_1_x\\a.exe", "C:\\a\\app_2_x\\a.exe"), "fuera de WindowsApps la carpeta cuenta");
+
+        // Closed programs are forgotten after three months, only by the automatic layout.
+        string vieja = Path.ChangeExtension(ruta, ".caduca.xml");
+        Func<string, string> entrada = visto => "<ventana exe=\"C:\\x\\" + visto + ".exe\" clase=\"C\" titulo=\"" + visto + "\"" +
+            (visto == "sinfecha" ? "" : " visto=\"" + visto + "\"") + " sitio=\"10,10,300,200,0,10,10,310,210\" />";
+        File.WriteAllText(vieja, "<disposiciones><monitores firma=\"" + Esc(firma) + "\">" +
+            entrada("2026-01-01") + entrada("2026-05-20") + entrada("sinfecha") + "</monitores></disposiciones>");
+        var reloj = new Disposicion { Hoy = () => new DateTime(2026, 6, 1) };
+        reloj.Guardar(vieja, firma);
+        Verificar(SitioGuardado(vieja, "2026-01-01") != null, "un guardado manual no caduca nada");
+        reloj.Guardar(vieja, firma, true);
+        Verificar(SitioGuardado(vieja, "2026-01-01") == null, "un programa sin ver en cinco meses se olvida");
+        Verificar(SitioGuardado(vieja, "2026-05-20") != null && SitioGuardado(vieja, "sinfecha") != null, "los recientes y los sin fecha se quedan");
+        Verificar(File.ReadAllText(vieja).Contains("visto=\"2026-06-01\""), "lo que no tenia fecha empieza a contar hoy");
+
+        // The copy kept before an automatic save is never replaced by a damaged file.
+        string copia = Path.ChangeExtension(vieja, ".anterior.xml");
+        Disposicion.ConservarAnterior(vieja);
+        string sana = File.ReadAllText(copia);
+        File.WriteAllText(vieja, "basura");
+        Disposicion.ConservarAnterior(vieja);
+        Verificar(File.ReadAllText(copia) == sana && File.ReadAllText(vieja) == sana, "la copia sana sobrevive y repone el fichero");
+        foreach (string x in new[] { vieja, copia, Path.ChangeExtension(vieja, ".corrupta.xml") })
+            if (File.Exists(x)) File.Delete(x);
+
+        // A window is only moved on opening when there is no doubt about where.
+        var uno = new Disposicion.Sitio { L = 1, T = 2, W = 3, H = 4 };
+        var igual = new Disposicion.Sitio { L = 1, T = 2, W = 3, H = 4, Titulo = "otro" };
+        var distinto = new Disposicion.Sitio { L = 9, T = 2, W = 3, H = 4 };
+        Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { uno, igual }) == uno, "dos entradas del mismo sitio no son una duda");
+        Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { uno, distinto }) == null, "dos sitios distintos: no se toca");
+        Verificar(Disposicion.Unica(new List<Disposicion.Sitio>()) == null, "sin candidatos no hay sitio");
+
+        // The log keeps one earlier file instead of starting from nothing.
+        string registro = Path.ChangeExtension(ruta, ".registro.log");
+        File.WriteAllText(registro, new string('x', 20));
+        Principal.GirarLog(registro, 100);
+        Verificar(File.Exists(registro) && !File.Exists(registro + ".1"), "un log pequeño se queda");
+        Principal.GirarLog(registro, 10);
+        Verificar(!File.Exists(registro) && File.ReadAllText(registro + ".1").Length == 20, "uno grande pasa a .1");
+        File.Delete(registro + ".1");
+        Console.WriteLine("OK sitios que no se pierden");
+    }
+
     [STAThread]
     static int Main(string[] args) {
         if (args.Length != 0 && args[0] == "--ventana") {
@@ -1032,6 +1170,7 @@ static class Pruebas {
                 AnclajesMigram(escritorios, Path.Combine(args[0], "migracion.xml"));
                 DisposicionMigrada(escritorios, Path.Combine(args[0], "disposicion-migrada.xml"));
                 PosicionesDeVentanas(Path.Combine(args[0], "disposicion.xml"));
+                SitiosQueNoSePierden(Path.Combine(args[0], "sitios.xml"));
                 ComprobarActualizaciones();
                 var gestor = new GestorReglas(escritorios, h => false, (h, valor) => true, Path.Combine(args[0], "panel.xml"));
                 using (var bandeja = new Bandeja(gestor, escritorios)) {
@@ -1056,7 +1195,10 @@ static class Pruebas {
     if ($LASTEXITCODE -ne 0) { throw "No se pudieron compilar las pruebas ($LASTEXITCODE)" }
     $argsPrueba = @($pruebasDir)
     if ($Escritorios) { $argsPrueba += '--escritorios' }
-    & $exe @argsPrueba
+    # El log de las pruebas va a la carpeta de pruebas, no al del residente instalado.
+    $temporales = $env:TMP, $env:TEMP
+    $env:TMP = $env:TEMP = $pruebasDir
+    try { & $exe @argsPrueba } finally { $env:TMP, $env:TEMP = $temporales }
     if ($LASTEXITCODE -ne 0) { throw "Fallo en las pruebas ($LASTEXITCODE)" }
 } finally {
     Get-ChildItem -LiteralPath $pruebasDir -File | Remove-Item
