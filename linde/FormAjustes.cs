@@ -13,6 +13,7 @@ sealed class FormAjustes : VentanaLinde {
     readonly CheckBox monitores = new CasillaLinde { Text = Textos.AjustesMonitores, AutoSize = true };
     readonly CheckBox colocar = new CasillaLinde { Text = Textos.AjustesColocar, AutoSize = true };
     readonly CheckBox todas = new CasillaLinde { Text = Textos.AjustesTodas, AutoSize = true };
+    readonly CheckBox soloAlReabrir = new CasillaLinde { Text = Textos.AjustesSoloAlReabrir, AutoSize = true };
     readonly CheckBox atajosDisp = new CasillaLinde { Text = Textos.AjustesAtajosDisp, AutoSize = true };
     readonly CheckBox inicio = new CasillaLinde { Text = Textos.AjustesInicio, AutoSize = true };
     readonly ComboBox idioma = new ComboLinde { Width = 260 };
@@ -40,8 +41,8 @@ sealed class FormAjustes : VentanaLinde {
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
-        ClientSize = new Size(600, 830);
-        MinimumSize = new Size(560, 865);
+        ClientSize = new Size(600, 862);
+        MinimumSize = new Size(560, 897);
         MaximizeBox = false;
         MinimizeBox = false;
 
@@ -72,6 +73,7 @@ sealed class FormAjustes : VentanaLinde {
         Controls.Add(cuerpo);
         cuerpo.Resize += delegate {
             int ancho = Math.Max(1, cuerpo.ClientSize.Width - cuerpo.Padding.Horizontal);
+            if (panelOpciones.AutoScroll) ancho = Math.Max(1, ancho - 2 * SystemInformation.VerticalScrollBarWidth);
             aviso.MaximumSize = new Size(Math.Max(1, ancho - aviso.Margin.Horizontal), 0);
             estado.MaximumSize = new Size(Math.Max(1, ancho - estado.Margin.Horizontal), 0);
             // Every help line wraps inside the dialog, whatever the language and however it can be broken.
@@ -89,14 +91,16 @@ sealed class FormAjustes : VentanaLinde {
             aviso.Visible = false;
             aplicar.Enabled = atajo.Checked != ajustes.Atajo || orden.Checked != ajustes.Orden ||
                 monitores.Checked != ajustes.Monitores || colocar.Checked != ajustes.Colocar ||
-                todas.Checked != ajustes.Todas || atajosDisp.Checked != ajustes.AtajosDisposicion || inicio.Checked != ajustes.Inicio ||
+                todas.Checked != ajustes.Todas || soloAlReabrir.Checked != ajustes.SoloAlReabrir || atajosDisp.Checked != ajustes.AtajosDisposicion || inicio.Checked != ajustes.Inicio ||
                 IdiomaElegido() != (ajustes.Idioma ?? "") || !MismosProgramas(excluidos, ajustes.Excluidos);
             todas.Enabled = monitores.Checked;
+            soloAlReabrir.Enabled = colocar.Checked;
         };
         atajo.CheckedChanged += cambio;
         orden.CheckedChanged += cambio;
         monitores.CheckedChanged += cambio;
         colocar.CheckedChanged += cambio;
+        soloAlReabrir.CheckedChanged += cambio;
         todas.CheckedChanged += cambio;
         inicio.CheckedChanged += cambio;
         atajosDisp.CheckedChanged += cambio;
@@ -108,8 +112,21 @@ sealed class FormAjustes : VentanaLinde {
         TemaLinde.Pintar(this);
     }
 
+    // On a screen too short for every option the list scrolls instead of the buttons falling off it.
+    protected override void OnLoad(EventArgs e) {
+        base.OnLoad(e);
+        int alto = Screen.FromControl(this).WorkingArea.Height;
+        if (Height <= alto) return;
+        panelOpciones.Padding = new Padding(0, 0, SystemInformation.VerticalScrollBarWidth, 0);   // or a horizontal bar appears too
+        panelOpciones.AutoScroll = true;
+        DibujoLinde.BarrasOscuras(panelOpciones);
+        MinimumSize = new Size(MinimumSize.Width, Math.Min(MinimumSize.Height, alto));
+        Height = alto;
+        Top = Screen.FromControl(this).WorkingArea.Top;
+    }
+
     TableLayoutPanel Opciones() {
-        var opciones = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 17 };
+        var opciones = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 18 };
         panelOpciones = opciones;
         opciones.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         // "" follows Windows; the rest are the languages Linde is written in, each under its own name.
@@ -122,13 +139,17 @@ sealed class FormAjustes : VentanaLinde {
         idioma.Margin = new Padding(0, 2, 0, 0);
         filaIdioma.Controls.Add(idioma);
         opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        opciones.Controls.Add(filaIdioma, 0, 12);
+        opciones.Controls.Add(filaIdioma, 0, 13);
         AgregarOpcion(opciones, atajo, Textos.AjustesAtajoAyuda, 0);
         AgregarOpcion(opciones, orden, Textos.AjustesOrdenAyuda, 2);
         AgregarOpcion(opciones, monitores, Textos.AjustesMonitoresAyuda, 4);
         AgregarOpcion(opciones, colocar, Textos.AjustesColocarAyuda, 6);
-        AgregarOpcion(opciones, todas, Textos.AjustesTodasAyuda, 8);
-        AgregarOpcion(opciones, inicio, Textos.AjustesInicioAyuda, 10);
+        AgregarOpcion(opciones, todas, Textos.AjustesTodasAyuda, 9);
+        AgregarOpcion(opciones, inicio, Textos.AjustesInicioAyuda, 11);
+        // A narrower form of "place windows when they open", indented under it.
+        soloAlReabrir.Margin = new Padding(26, 0, 3, 12);
+        opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        opciones.Controls.Add(soloAlReabrir, 0, 8);
         // Programs the saved layout leaves alone: a button, how many, and what it is for.
         var filaExcluir = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Margin = new Padding(3, 0, 3, 0) };
         excluir.Margin = new Padding(0, 4, 0, 0);
@@ -139,9 +160,9 @@ sealed class FormAjustes : VentanaLinde {
         var ayudaExcluir = new Label { AutoSize = true, Text = Textos.AjustesExcluirAyuda, Tag = "secundario", Margin = new Padding(26, 4, 3, 12) };
         opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         opciones.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        opciones.Controls.Add(filaExcluir, 0, 13);
-        opciones.Controls.Add(ayudaExcluir, 0, 14);
-        AgregarOpcion(opciones, atajosDisp, Textos.AjustesAtajosDispAyuda, 15);
+        opciones.Controls.Add(filaExcluir, 0, 14);
+        opciones.Controls.Add(ayudaExcluir, 0, 15);
+        AgregarOpcion(opciones, atajosDisp, Textos.AjustesAtajosDispAyuda, 16);
         return opciones;
     }
 
@@ -237,6 +258,7 @@ sealed class FormAjustes : VentanaLinde {
         monitores.Checked = ajustes.Monitores;
         colocar.Checked = ajustes.Colocar;
         todas.Checked = ajustes.Todas;
+        soloAlReabrir.Checked = ajustes.SoloAlReabrir;
         atajosDisp.Checked = ajustes.AtajosDisposicion;
         inicio.Checked = ajustes.Inicio;
         excluidos = new List<string>(ajustes.Excluidos);
@@ -246,7 +268,7 @@ sealed class FormAjustes : VentanaLinde {
     void Guardar() {
         try {
             guardar(new Ajustes { Atajo = atajo.Checked, Orden = orden.Checked, Monitores = monitores.Checked,
-                Colocar = colocar.Checked, Todas = todas.Checked, AtajosDisposicion = atajosDisp.Checked, Inicio = inicio.Checked, Idioma = IdiomaElegido(),
+                Colocar = colocar.Checked, SoloAlReabrir = soloAlReabrir.Checked, Todas = todas.Checked, AtajosDisposicion = atajosDisp.Checked, Inicio = inicio.Checked, Idioma = IdiomaElegido(),
                 Excluidos = new List<string>(excluidos) });
             DialogResult = DialogResult.OK;
             Close();

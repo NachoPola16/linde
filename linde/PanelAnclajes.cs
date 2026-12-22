@@ -58,14 +58,25 @@ static class TemaLinde {
         public override Color MenuBorder { get { return Secundario; } }
         public override Color MenuItemSelected { get { return Color.FromArgb(49, 67, 57); } }
         public override Color MenuItemBorder { get { return Acento; } }
+        // The margin that holds the check boxes of a submenu. The tick itself is dark, hence the accent behind it.
+        public override Color ImageMarginGradientBegin { get { return Superficie; } }
+        public override Color ImageMarginGradientMiddle { get { return Superficie; } }
+        public override Color ImageMarginGradientEnd { get { return Superficie; } }
+        public override Color CheckBackground { get { return Acento; } }
+        public override Color CheckSelectedBackground { get { return Acento; } }
+        public override Color CheckPressedBackground { get { return Acento; } }
     }
 
-    public static void Menu(ContextMenuStrip menu) {
+    public static void Menu(ToolStripDropDown menu) {
         bool contraste = SystemInformation.HighContrast;
         menu.Renderer = contraste ? (ToolStripRenderer)new ToolStripSystemRenderer() :
             new ToolStripProfessionalRenderer(new ColoresMenu());
         menu.BackColor = Superficie;
-        foreach (ToolStripItem item in menu.Items) item.ForeColor = Texto;
+        foreach (ToolStripItem item in menu.Items) {
+            item.ForeColor = Texto;
+            var conSubmenu = item as ToolStripMenuItem;
+            if (conSubmenu != null && conSubmenu.HasDropDownItems) Menu(conSubmenu.DropDown);
+        }
     }
 }
 
@@ -90,7 +101,10 @@ sealed class Bandeja : IDisposable {
         icono = new NotifyIcon {
             Icon = marca ?? SystemIcons.Application, Text = "Linde", ContextMenuStrip = menu, Visible = true
         };
-        menu.Opening += delegate { TemaLinde.Menu(menu); };
+        menu.Opening += delegate {
+            if (itemPausa != null) itemPausa.Text = enPausa() ? Textos.MenuReanudar : Textos.MenuPausar;
+            TemaLinde.Menu(menu);
+        };
         icono.MouseClick += delegate(object sender, MouseEventArgs e) {
             if (e.Button == MouseButtons.Left) Abrir();
         };
@@ -102,6 +116,65 @@ sealed class Bandeja : IDisposable {
     ToolStripMenuItem menuNombradas;
     Func<string, string> abrirFaltantes;
     Action buscarActualizaciones;
+
+    Func<bool> enPausa;
+    ToolStripMenuItem itemPausa;
+    Action<bool> pausar;
+    Func<List<string>> listarProgramas;
+    Func<List<KeyValuePair<DateTime, string>>> listarHistorial;
+    Func<string, string> restaurarCopia;
+
+    public void Pausa(Func<bool> estado, Action<bool> cambiar) { enPausa = estado; pausar = cambiar; ConstruirMenu(); }
+    public void NoTocar(Func<List<string>> listar) { listarProgramas = listar; ConstruirMenu(); }
+    public void Historia(Func<List<KeyValuePair<DateTime, string>>> listar, Func<string, string> restaurar) {
+        listarHistorial = listar; restaurarCopia = restaurar; ConstruirMenu();
+    }
+
+    // A submenu filled from disk or from the open windows each time it opens.
+    ToolStripMenuItem Submenu(string texto, Action<ToolStripMenuItem> llenar) {
+        var entrada = new ToolStripMenuItem(texto);
+        Action rehacer = delegate { entrada.DropDownItems.Clear(); llenar(entrada); TemaLinde.Menu(menu); };
+        // Without an item from the start the arrow is not drawn and the submenu never opens.
+        entrada.DropDownItems.Add(new ToolStripSeparator());
+        entrada.DropDownOpening += delegate { rehacer(); };
+        return entrada;
+    }
+
+    void LlenarNoTocar(ToolStripMenuItem entrada) {
+        var nombres = listarProgramas();
+        foreach (string excluido in ajustes.Excluidos)
+            if (!nombres.Contains(excluido, StringComparer.OrdinalIgnoreCase)) nombres.Add(excluido);
+        nombres.Sort(StringComparer.OrdinalIgnoreCase);
+        var lista = (ToolStripDropDownMenu)entrada.DropDown;
+        lista.ShowImageMargin = false;
+        lista.ShowCheckMargin = true;
+        foreach (string nombre in nombres) {
+            string este = nombre;
+            var casilla = new ToolStripMenuItem(este.Replace("&", "&&")) {
+                Checked = ajustes.Excluidos.Contains(este, StringComparer.OrdinalIgnoreCase)
+            };
+            casilla.Click += delegate { Avisar(delegate { return AlternarExcluido(este); }); };
+            entrada.DropDownItems.Add(casilla);
+        }
+    }
+
+    string AlternarExcluido(string nombre) {
+        var nuevos = ajustes.Copia();
+        bool estaba = nuevos.Excluidos.RemoveAll(e => string.Equals(e, nombre, StringComparison.OrdinalIgnoreCase)) > 0;
+        if (!estaba) nuevos.Excluidos.Add(nombre);
+        guardarAjustes(nuevos);
+        return estaba ? Textos.AvisoSeToca(nombre) : Textos.AvisoNoSeToca(nombre);
+    }
+
+    void LlenarHistorial(ToolStripMenuItem entrada) {
+        foreach (var copia in listarHistorial()) {
+            string ruta = copia.Value;
+            entrada.DropDownItems.Add(copia.Key.ToString("ddd d MMM, HH:mm"), null,
+                delegate { Avisar(delegate { return restaurarCopia(ruta); }); });
+        }
+        if (entrada.DropDownItems.Count == 0)
+            entrada.DropDownItems.Add(new ToolStripMenuItem(Textos.HistorialVacio) { Enabled = false });
+    }
 
     // The menu is built from the texts of the language in use, so it is rebuilt when the language changes.
     void ConstruirMenu() {
@@ -121,6 +194,14 @@ sealed class Bandeja : IDisposable {
             menuNombradas.DropDownOpening += delegate { ReconstruirNombradas(); TemaLinde.Menu(menu); };
             ReconstruirNombradas();
             menu.Items.Add(menuNombradas);
+        }
+        if (listarHistorial != null) menu.Items.Add(Submenu(Textos.MenuHistorial, LlenarHistorial));
+        if (listarProgramas != null) menu.Items.Add(Submenu(Textos.MenuNoTocar, LlenarNoTocar));
+        if (enPausa != null) {
+            // The same entry pauses and resumes; its text follows the state, however it was changed.
+            itemPausa = new ToolStripMenuItem(enPausa() ? Textos.MenuReanudar : Textos.MenuPausar);
+            itemPausa.Click += delegate { pausar(!enPausa()); Aviso(enPausa() ? Textos.AvisoPausado : Textos.AvisoReanudado); };
+            menu.Items.Add(itemPausa);
         }
         if (buscarActualizaciones != null)
             menu.Items.Add(new ToolStripMenuItem(Textos.MenuBuscarActualizaciones, null, delegate { buscarActualizaciones(); }));

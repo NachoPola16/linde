@@ -106,7 +106,7 @@ static partial class Textos {
         string antes = Actual;
         var tipo = typeof(Textos);
         var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
-        var ajustes = new[] { "AjustesAtajo", "AjustesOrden", "AjustesMonitores", "AjustesColocar", "AjustesTodas", "AjustesInicio",
+        var ajustes = new[] { "AjustesAtajo", "AjustesOrden", "AjustesMonitores", "AjustesColocar", "AjustesSoloAlReabrir", "AjustesTodas", "AjustesInicio",
             "AjustesExcluir", "AjustesAtajosDisp", "AjustesGuardar", "AjustesBuscar", "AjustesRestaurar" };
         try {
             foreach (var i in Idiomas) {

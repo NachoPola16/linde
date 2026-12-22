@@ -37,6 +37,9 @@ public static class Lab {
     d.dmPositionX = x; d.dmPositionY = y; d.dmFields = 0x20; return ChangeDisplaySettingsEx(dev, ref d, IntPtr.Zero, 0x1 | 0x10000000, IntPtr.Zero); }
   public static int Aplicar() { return ChangeDisplaySettingsEx(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero); }
   public static IntPtr Buscar(string t) { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { var s = new StringBuilder(256); GetWindowText(h, s, 256); if (s.ToString() == t) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+  // true when the first window is above the second.
+  public static bool Delante(IntPtr a, IntPtr b) { for (var h = GetWindow(a, 2); h != IntPtr.Zero; h = GetWindow(h, 2)) if (h == b) return true; return false; }
   public static int[] Sitio(IntPtr h) { RECT r; GetWindowRect(h, out r); return new[]{r.L, r.T, r.R - r.L, r.B - r.T}; }
 }
 "@
@@ -46,6 +49,10 @@ function Cerca($a, $b) { for ($i = 0; $i -lt 4; $i++) { if ([math]::Abs($a[$i] -
 function Prueba($nombre, $ok, $detalle) { Anota ((@('FALLA', 'OK')[[int][bool]$ok]) + ' ' + $nombre + ' ' + $detalle) }
 
 Get-Process linde, conhost -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'linde' } | Stop-Process -Force
+# Test windows left open by an earlier run would be twins of the new ones, and twins are never moved.
+Get-CimInstance Win32_Process -Filter "Name='cmd.exe'" | Where-Object { $_.CommandLine -like '*title Lab?*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep 1
 Remove-Item "$dir\data" -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory "$dir\data" | Out-Null
 '<ajustes atajo="true" orden="true" monitores="true" todas="true" />' | Set-Content "$dir\data\ajustes.xml" -Encoding UTF8
@@ -79,6 +86,43 @@ Prueba 'B minimizada al apagar vuelve' ([Lab]::Sitio($b)[0] -gt -30000) ('B=' + 
 & "$dir\linde.exe" --simular apagar; Start-Sleep 2
 & "$dir\linde.exe" --simular encender; Start-Sleep 28
 Prueba 'A minimizada a proposito se queda minimizada' ([Lab]::Sitio($a)[0] -lt -30000) ('A=' + ([Lab]::Sitio($a) -join ','))
+
+# Orders from the command line, as a script or a shortcut would give them; returns the exit code.
+function Orden([string[]]$a) { (Start-Process "$dir\linde.exe" -ArgumentList $a -Wait -PassThru).ExitCode }
+
+[Lab]::ShowWindow($a, 9) | Out-Null; Start-Sleep 1
+[Lab]::SetWindowPos($a, [IntPtr]::Zero, $ya[0], $ya[1], $ya[2], $ya[3], 0x14) | Out-Null
+Start-Sleep 6
+Prueba 'orden --guardar con nombre' ((Orden '--guardar', '"de prueba"') -eq 0) ''
+Start-Sleep 2
+Prueba 'la disposicion con nombre existe' (Test-Path "$dir\data\disposiciones\de prueba.xml") ''
+[Lab]::SetWindowPos($a, [IntPtr]::Zero, 10, 10, 300, 200, 0x14) | Out-Null; Start-Sleep 1
+Prueba 'orden --restaurar con nombre' ((Orden '--restaurar', '"de prueba"') -eq 0) ''
+Start-Sleep 3
+Prueba 'restaurar sin preguntar devuelve A' (Cerca ([Lab]::Sitio($a)) $ya) ('A=' + ([Lab]::Sitio($a) -join ','))
+Prueba 'restaurar una que no existe falla' ((Orden '--restaurar', 'no-existe') -eq 1) ''
+
+Start-Sleep 6
+Prueba 'orden --pausar' ((Orden '--pausar') -eq 0) ''
+& "$dir\linde.exe" --simular apagar; Start-Sleep 2
+[Lab]::SetWindowPos($a, [IntPtr]::Zero, 10, 10, 300, 200, 0x14) | Out-Null
+& "$dir\linde.exe" --simular encender; Start-Sleep 25
+Prueba 'en pausa no se recoloca' ([Lab]::Sitio($a)[0] -eq 10) ('A=' + ([Lab]::Sitio($a) -join ','))
+Prueba 'orden --reanudar' ((Orden '--reanudar') -eq 0) ''
+[Lab]::SetWindowPos($a, [IntPtr]::Zero, $ya[0], $ya[1], $ya[2], $ya[3], 0x14) | Out-Null
+
+# Order of windows that are not pinned (todas="true") survives the screens going off
+[Lab]::SetWindowPos($a, [IntPtr]::Zero, 0, 0, 0, 0, 0x13) | Out-Null
+[Lab]::SetWindowPos($b, $a, 0, 0, 0, 0, 0x13) | Out-Null
+Start-Sleep 6
+Prueba 'orden de partida A delante de B' ([Lab]::Delante($a, $b)) ''
+& "$dir\linde.exe" --simular apagar; Start-Sleep 2
+[Lab]::SetWindowPos($b, [IntPtr]::Zero, 0, 0, 0, 0, 0x13) | Out-Null
+[Lab]::SetWindowPos($a, $b, 0, 0, 0, 0, 0x13) | Out-Null
+Start-Sleep 1
+Prueba 'con las pantallas apagadas B queda delante' ([Lab]::Delante($b, $a)) ''
+& "$dir\linde.exe" --simular encender; Start-Sleep 28
+Prueba 'al encender vuelve el orden' ([Lab]::Delante($a, $b)) ''
 
 # 3) unplug and replug: single-screen time must not overwrite the positions of the full arrangement
 if ([Lab]::GetSystemMetrics(80) -ge 3) {

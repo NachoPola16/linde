@@ -315,7 +315,7 @@ sealed class Disposicion {
             Sitio sitio;
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
-            if (!sitios.TryGetValue(h.ToInt64(), out sitio) || sitio.Pid != pid) continue;
+            if (!sitios.TryGetValue(h.ToInt64(), out sitio) || sitio.Pid != pid || EsExcluido(sitio.Exe)) continue;
             sitio = Desplazar(sitio, pantallas);
             bool minimizada = Nat.IsIconic(h);
             bool volver = minimizada && !sitio.Minimizada && !desminimizadas.Contains(h.ToInt64());
@@ -595,6 +595,13 @@ sealed class Disposicion {
 
     // A program that reopens windows is recognised, at the latest, this long after it started.
     public static readonly TimeSpan VentanaDeReapertura = TimeSpan.FromSeconds(60);
+    // Whether the program of a window has just started: only then is a new window one it is reopening.
+    public bool RecienArrancado(IntPtr h) {
+        uint pid;
+        Nat.GetWindowThreadProcessId(h, out pid);
+        DateTime? inicio = InicioDe(pid);
+        return inicio != null && DateTime.Now - inicio.Value <= VentanaDeReapertura;
+    }
     // When a process started; tests replace it. null when unknown.
     public Func<uint, DateTime?> InicioDe = InicioProceso;
 

@@ -14,6 +14,8 @@ static class Rutas {
     public static string Log { get { return Path.Combine(portable ? datos : Path.GetTempPath(), "linde.log"); } }
     public static string Comprobacion { get { return Path.Combine(datos, "actualizaciones.txt"); } }   // last day the releases were checked
 
+    public static string Historial { get { return Path.Combine(datos, "historial"); } }   // earlier automatic layouts
+
     // Layouts the user saved under a name, one file each.
     static string DirectorioNombradas { get { return Path.Combine(datos, "disposiciones"); } }
 

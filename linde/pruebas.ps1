@@ -17,7 +17,7 @@ try {
     $codigo = Join-Path $pruebasDir 'Pruebas.cs'
     $exe = Join-Path $pruebasDir 'Pruebas.exe'
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    $fuentes = 'Linde.cs','Escritorios.cs','Reglas.cs','Rutas.cs','Disposicion.cs','AtajoEscritorios.cs','VentanaLinde.cs','Ajustes.cs','ControlesLinde.cs','FormAjustes.cs','PanelAnclajes.cs','Actualizaciones.cs','Textos.cs','Textos.Ajustes.cs','Textos.Panel.cs','Textos.Residente.cs','Textos.Reglas.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $fuentes = 'Linde.cs','Escritorios.cs','Reglas.cs','Rutas.cs','Disposicion.cs','Historial.cs','AtajoEscritorios.cs','VentanaLinde.cs','Ajustes.cs','ControlesLinde.cs','FormAjustes.cs','PanelAnclajes.cs','Actualizaciones.cs','Textos.cs','Textos.Ajustes.cs','Textos.Panel.cs','Textos.Residente.cs','Textos.Reglas.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }
     $fuentes += $codigo
     $fuentePruebas = @"
 using System;
@@ -634,6 +634,92 @@ static class Pruebas {
         Console.WriteLine("OK desktop exclusion, reversed window order and foreground preservation");
     }
 
+    // 1.8.0: history of the automatic layout, programs left alone, reopenings only, order of every window.
+    static void FuncionesNuevas(Escritorios escritorios, string carpeta) {
+        var fechas = new List<DateTime>();
+        var fin = new DateTime(2026, 3, 20, 18, 0, 0);
+        for (int dia = 0; dia < 10; dia++)
+            for (int hora = 0; hora < 5; hora++) fechas.Add(fin.AddDays(-dia).AddHours(-hora));
+        var quedan = Historial.Conservar(fechas);
+        Verificar(quedan.Count == 26, "quedan las 24 ultimas y la ultima de dos dias mas: " + quedan.Count);
+        Verificar(quedan.Contains(fin.AddDays(-6)) && !quedan.Contains(fin.AddDays(-7)), "se llega a siete dias, no mas");
+        Verificar(quedan.Contains(fin.AddDays(-4).AddHours(-3)) && !quedan.Contains(fin.AddDays(-5).AddHours(-1)),
+            "del sexto dia solo queda la ultima");
+
+        string origen = Path.Combine(carpeta, "historia.xml"), copias = Path.Combine(carpeta, "historial");
+        File.WriteAllText(origen, "<disposiciones />");
+        Historial.Archivar(origen, copias, fin);
+        Historial.Archivar(origen, copias, fin.AddMinutes(59));
+        Verificar(Historial.Listar(copias).Count == 1, "como mucho una copia por hora");
+        File.WriteAllText(Path.Combine(copias, "20260320-1800.corrupta.xml"), "x");
+        Historial.Archivar(origen, copias, fin.AddMinutes(61));
+        var lista = Historial.Listar(copias);
+        Verificar(lista.Count == 2 && lista[0].Key == fin.AddMinutes(61), "la mas reciente primero y sin ficheros ajenos");
+        for (int i = 2; i < 40; i++) Historial.Archivar(origen, copias, fin.AddHours(i));
+        Verificar(Historial.Listar(copias).Count <= Historial.Horarias + Historial.Diarias, "las viejas se borran");
+        Verificar(File.Exists(Path.Combine(copias, "20260320-1800.corrupta.xml")), "lo que no es una copia no se toca");
+
+        var ajustes = new Ajustes { SoloAlReabrir = true };
+        ajustes.Excluidos.Add("uno.exe");
+        string archivo = Path.Combine(carpeta, "ajustes180.xml");
+        ajustes.Guardar(archivo);
+        Verificar(Ajustes.Cargar(archivo).SoloAlReabrir, "la casilla de solo al reabrir se guarda");
+        var copia = ajustes.Copia();
+        copia.Excluidos.Add("dos.exe");
+        Verificar(ajustes.Excluidos.Count == 1 && copia.SoloAlReabrir, "la copia de los ajustes no comparte la lista");
+
+        var disposicion = new Disposicion();
+        using (var ventana = new ProcesoVentana("Excluida")) {
+            Verificar(disposicion.RecienArrancado(ventana.Handle), "un programa recien arrancado");
+            disposicion.InicioDe = delegate { return DateTime.Now.AddMinutes(-5); };
+            Verificar(!disposicion.RecienArrancado(ventana.Handle), "uno que lleva rato abierto no");
+            disposicion.InicioDe = delegate { return null; };
+            Verificar(!disposicion.RecienArrancado(ventana.Handle), "sin saber cuando arranco no se mueve");
+
+            string firma = Pantallas.Firma(Pantallas.Leer());
+            var solo = ventana.Handle;
+            Func<IntPtr, bool> incluir = h => h == solo;
+            Nat.SetWindowPos(solo, IntPtr.Zero, 150, 160, 400, 250, 0x14);
+            Thread.Sleep(150);
+            disposicion.Apuntar(firma, incluir);
+            Nat.SetWindowPos(solo, IntPtr.Zero, 40, 50, 400, 250, 0x14);
+            Thread.Sleep(150);
+            disposicion.Excluidos.Add(Path.GetFileName(typeof(Pruebas).Assembly.Location));
+            Verificar(disposicion.Restaurar(firma, incluir, "prueba pasada 1") == 0 && EstaEn(solo, 40, 50),
+                "un programa excluido no se recoloca al volver las pantallas");
+            disposicion.Excluidos.Clear();
+            Verificar(disposicion.Restaurar(firma, incluir, "prueba pasada 1") == 1, "sin excluirlo si");
+            Hasta(delegate { return EstaEn(solo, 150, 160); }, "la ventana vuelve a su sitio");
+        }
+
+        using (var a = new ProcesoVentana("Orden A"))
+        using (var b = new ProcesoVentana("Orden B"))
+        using (var c = new ProcesoVentana("Orden C")) {
+            const uint soloOrden = 0x13;
+            Action<IntPtr, IntPtr, IntPtr> ordenar = (primera, segunda, tercera) => {
+                Nat.SetWindowPos(primera, IntPtr.Zero, 0, 0, 0, 0, soloOrden);
+                Nat.SetWindowPos(segunda, primera, 0, 0, 0, 0, soloOrden);
+                Nat.SetWindowPos(tercera, segunda, 0, 0, 0, 0, soloOrden);
+                Thread.Sleep(200);
+            };
+            var nadie = new HashSet<IntPtr>();
+            escritorios.RecordarOrden = true;
+            escritorios.Todas = true;
+            try {
+                ordenar(a.Handle, b.Handle, c.Handle);
+                Verificar(Delante(a.Handle, b.Handle) && Delante(b.Handle, c.Handle), "orden inicial");
+                CapturarORestaurar(escritorios, nadie);
+                escritorios.Ciclo(nadie, true);
+                ordenar(c.Handle, b.Handle, a.Handle);
+                Verificar(Delante(c.Handle, b.Handle) && Delante(b.Handle, a.Handle), "orden revuelto");
+                escritorios.RecuperarOrden(nadie);
+                Hasta(delegate { return Delante(a.Handle, b.Handle) && Delante(b.Handle, c.Handle); },
+                    "con todas, tras un cambio de pantallas vuelve el orden sin nada anclado");
+            } finally { escritorios.Todas = false; }
+        }
+        Console.WriteLine("OK historial, excluidos al recuperar, solo al reabrir y orden de todas");
+    }
+
     static void AjustesPersistentes(string ruta) {
         var inicial = Ajustes.Cargar(ruta);
         Verificar(inicial.Atajo && inicial.Orden && inicial.Monitores && inicial.Colocar, "sin archivo todo queda activado");
@@ -1171,6 +1257,7 @@ static class Pruebas {
                 DisposicionMigrada(escritorios, Path.Combine(args[0], "disposicion-migrada.xml"));
                 PosicionesDeVentanas(Path.Combine(args[0], "disposicion.xml"));
                 SitiosQueNoSePierden(Path.Combine(args[0], "sitios.xml"));
+                FuncionesNuevas(escritorios, args[0]);
                 ComprobarActualizaciones();
                 var gestor = new GestorReglas(escritorios, h => false, (h, valor) => true, Path.Combine(args[0], "panel.xml"));
                 using (var bandeja = new Bandeja(gestor, escritorios)) {
@@ -1201,7 +1288,6 @@ static class Pruebas {
     try { & $exe @argsPrueba } finally { $env:TMP, $env:TEMP = $temporales }
     if ($LASTEXITCODE -ne 0) { throw "Fallo en las pruebas ($LASTEXITCODE)" }
 } finally {
-    Get-ChildItem -LiteralPath $pruebasDir -File | Remove-Item
-    Remove-Item -LiteralPath $pruebasDir
+    Remove-Item -LiteralPath $pruebasDir -Recurse -Force
     if ($rutaResidente) { Start-Process -FilePath $rutaResidente -ArgumentList '--bandeja' }
 }

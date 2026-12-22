@@ -5,7 +5,7 @@
 [Setup]
 AppId={{AA6623C3-22F9-4AB8-A57E-60835F1F7DCE}
 AppName=Linde
-AppVersion=1.7.3
+AppVersion=1.8.0
 AppPublisher=NachoPola16
 DefaultDirName={localappdata}\Programs\Linde
 ; The first releases installed into a folder with the previous name.

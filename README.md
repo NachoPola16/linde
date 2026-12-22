@@ -43,7 +43,13 @@ Rules survive a restart and are reapplied when the matching window appears. Enab
 
 Linde saves the layout automatically while **Colocar las ventanas al abrirse donde estaban** is on: ten minutes after it starts, then every five minutes, and when you sign out. You can still use **Guardar disposición de ventanas** in the tray menu at any time, and **Restaurar disposición guardada** to put the open windows back. A layout matches each window by program, window class and title, and leaves the ambiguous ones where they are. It remembers each window's virtual desktop by name and position, so it survives the new desktop identifiers that Windows assigns after a restart.
 
-With **Colocar las ventanas al abrirse donde estaban** on, a window that an app opens again goes back to its saved place and desktop by itself. Linde tries shortly after sign-in and again a minute later, and it never asks anything: when several different saved places fit a window, it leaves it where it opened. Pinned windows keep their pinned desktops. If a saved desktop no longer exists, the window stays where Windows opened it and the log records why. A new desktop starts empty: add it to a pin if you want a pinned window to follow you there.
+With **Colocar las ventanas al abrirse donde estaban** on, a window that an app opens again goes back to its saved place and desktop by itself. **Solo cuando el programa acaba de arrancar** limits that to programs started less than a minute before, so a new window of a program you are already using is never moved. Linde tries shortly after sign-in and again a minute later, and it never asks anything: when several different saved places fit a window, it leaves it where it opened. Pinned windows keep their pinned desktops. If a saved desktop no longer exists, the window stays where Windows opened it and the log records why. A new desktop starts empty: add it to a pin if you want a pinned window to follow you there.
+
+## The tray menu
+
+- **Pausar Linde**: no window is moved as it opens or after a display change, and the layout is not saved on its own, until you choose **Reanudar Linde** or restart it. Pins keep working, and you can still save and restore by hand.
+- **No tocar estos programas**: tick a program and Linde leaves all its windows alone, both in saved layouts and after a display change. Pins decide for pinned windows. It is the same list as **Programas excluidos…** in Settings.
+- **Volver a como estaba**: earlier copies of the automatic layout (at most one an hour: the last 24, plus the last one of each of the latest 7 days used). Choosing one shows what would move before moving it.
 
 ## Settings
 
@@ -55,7 +61,8 @@ Click **Ajustes…** in the panel or in the tray menu. The first four are on by 
 | **Recordar el orden de las ventanas por escritorio** | Linde leaves the front-to-back order to Windows when you switch desktops. |
 | **Recuperar la posición al reconectar pantallas** | Linde does not move windows after a display or unlock event. |
 | **Colocar las ventanas al abrirse donde estaban** | Linde does not save layouts automatically or move windows as they open; only the manual **Guardar** and **Restaurar disposición de ventanas** actions do. |
-| **Recuperar también las ventanas sin anclar** (off by default) | Linde only recovers pinned windows. Turn it on to recover every window, and then use it instead of other layout managers. |
+| **Solo cuando el programa acaba de arrancar** (off by default) | Any window that matches a saved place goes there as it opens, including new windows of a program already running. |
+| **Recuperar también las ventanas sin anclar** (off by default) | Linde only recovers pinned windows. Turn it on to recover the position and the front-to-back order of every window, and then use it instead of other layout managers. |
 | **Iniciar Linde al entrar en Windows** | Linde does not start by itself. It is kept in your user's `Run` key (Task Manager > Startup shows it), and the installer's Startup shortcut counts as on. Turning it off removes both. |
 
 ## Updates
@@ -68,7 +75,7 @@ The downloads come only from `github.com/NachoPola16/linde/releases`, over HTTPS
 
 ## Use with PersistentWindows
 
-Linde can run on its own. If you already rely on PersistentWindows to recover your general layout after docking, sleep or a monitor disconnect, **keep both running**. Linde manages desktop membership and ordering for pinned windows. PersistentWindows also covers your other windows. Leave **Recuperar también las ventanas sin anclar** off while both run, so that only one of them moves each ordinary window.
+Linde can run on its own: turn on **Recuperar también las ventanas sin anclar** and it recovers the position and order of every window after docking, sleep or a monitor disconnect. In that case close PersistentWindows, so that only one of them moves each window. If you prefer to keep PersistentWindows for your general layout, leave that setting off.
 
 The [layout recovery roadmap](docs/ROADMAP.md) covers saving all application windows, automatic recovery on monitor reconnect, and the tests to pass before switching to Linde alone.
 
@@ -90,7 +97,7 @@ Start with the defaults. Try a display sleep/wake cycle with one pinned window a
 | Installed | `%LOCALAPPDATA%\linde\anclajes.xml` | `%TEMP%\linde.log` |
 | Portable | `data\anclajes.xml` beside the resident executable | `data\linde.log` beside the resident executable |
 
-Settings are saved as `ajustes.xml` and the saved layout as `disposicion.xml`, next to the rules. The layout is backed up as `disposicion.anterior.xml` before each automatic save, and its desktop entries carry both name and position so they can be resolved after a restart. Places of programs that have not been open for 90 days are dropped from the automatic layout (layouts saved under a name keep everything). The diagnostic log is rotated at 300 KB, keeping the previous one as `linde.log.1`. The date of the last update check is kept in `actualizaciones.txt` and a downloaded installer lives in the system temporary folder until it runs. The app works locally. Rules contain window titles, executable paths or app identifiers, and desktop identifiers. The diagnostic log can contain window titles and monitor coordinates. Review excerpts before sharing them. After using the portable edition, its data folder travels with your copy. To transfer your rules between editions, exit the resident, back up the destination file, then copy `anclajes.xml` to the destination rules folder.
+Settings are saved as `ajustes.xml` and the saved layout as `disposicion.xml`, next to the rules; its earlier copies are in the `historial` folder. The layout is backed up as `disposicion.anterior.xml` before each automatic save, and its desktop entries carry both name and position so they can be resolved after a restart. Places of programs that have not been open for 90 days are dropped from the automatic layout (layouts saved under a name keep everything). The diagnostic log is rotated at 300 KB, keeping the previous one as `linde.log.1`. The date of the last update check is kept in `actualizaciones.txt` and a downloaded installer lives in the system temporary folder until it runs. The app works locally. Rules contain window titles, executable paths or app identifiers, and desktop identifiers. The diagnostic log can contain window titles and monitor coordinates. Review excerpts before sharing them. After using the portable edition, its data folder travels with your copy. To transfer your rules between editions, exit the resident, back up the destination file, then copy `anclajes.xml` to the destination rules folder.
 
 ## Build and test
 
@@ -110,7 +117,7 @@ The build script uses the .NET Framework C# compiler included with Windows. Pack
 
 To publish a version, push a tag such as `v1.4.0`. The release workflow runs `package.ps1`, refuses the tag if it does not match the version compiled into the resident, writes `dist\update.json` (version, file, SHA-256 and size) and creates the GitHub release with the setup, the portable ZIP and that manifest. In-app updates read exactly those files.
 
-For scripting, `linde.exe --panel` opens the panel, `--bandeja` starts the resident quietly, and `--salir` closes the resident. Run `linde-pin.exe --estado "window title"` to query a window by title. Exit code 10 means pinned and 11 means unpinned.
+For scripting, `linde.exe --panel` opens the panel, `--bandeja` starts the resident quietly, and `--salir` closes the resident. With the resident running, `--guardar [name]` saves the layout (under a name if given), `--restaurar [name]` restores it without the preview, and `--pausar` and `--reanudar` do what the tray menu does. The exit code is 0 when the order is accepted, 1 when that layout does not exist or the name is not usable, and 2 when Linde is not running (`Start-Process linde.exe -ArgumentList '--restaurar','trabajo' -Wait -PassThru` shows it in PowerShell). Run `linde-pin.exe --estado "window title"` to query a window by title. Exit code 10 means pinned and 11 means unpinned.
 
 ## License
 

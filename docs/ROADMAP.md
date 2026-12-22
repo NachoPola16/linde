@@ -2,6 +2,15 @@
 
 Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new. Version 1.6.1 stops a shutdown from emptying the saved layout. Version 1.7.0 adds named layouts, a restore preview with undo, excluded programs and opening the programs that are missing.
 
+## 1.8.0 — Pause, leave alone, go back
+
+- **Pausar Linde** in the tray: nothing is moved or saved on its own until resumed; pins stay.
+- **No tocar estos programas** in the tray, and excluded programs are now also left alone after a display change.
+- **Solo cuando el programa acaba de arrancar** (off by default): new windows of a program already running stay where they open.
+- **Volver a como estaba**: hourly and daily copies of the automatic layout, restored with the usual preview.
+- **Command line**: `--guardar`, `--restaurar`, `--pausar`, `--reanudar`.
+- **Window order of every window** comes back after a display change when unpinned windows are recovered, which was the last thing PersistentWindows did and Linde did not.
+
 ## 1.7.3 — Saved places that stay saved, and no dialog when a window opens
 
 A review of the code against the real log and layout of 16–22 December 2026.

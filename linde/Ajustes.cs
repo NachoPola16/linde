@@ -10,9 +10,17 @@ sealed class Ajustes {
     public bool Colocar = true;     // put a window where it was saved when its app opens it again
     public bool AtajosDisposicion;   // Win+Alt+S saves the layout, Win+Alt+R restores it (off by default: shortcuts are shared)
     public bool Todas;      // also record and recover windows that are not pinned
+    public bool SoloAlReabrir;   // place a window as it opens only when its program has just started
     public string Idioma = "";   // code of the interface language; "" follows Windows
     public List<string> Excluidos = new List<string>();   // program names (exe) whose windows the saved layout never touches
     public bool Inicio;     // start with Windows; lives in the registry (see InicioWindows), not in ajustes.xml
+
+    // A copy to change and hand to whoever saves it.
+    public Ajustes Copia() {
+        var copia = (Ajustes)MemberwiseClone();
+        copia.Excluidos = new List<string>(Excluidos);
+        return copia;
+    }
 
     public static Ajustes Cargar(string ruta) {
         var ajustes = new Ajustes { Inicio = InicioWindows.Activo() };
@@ -26,6 +34,7 @@ sealed class Ajustes {
             ajustes.Colocar = doc.DocumentElement.GetAttribute("colocar") != "false";
             ajustes.Todas = doc.DocumentElement.GetAttribute("todas") == "true";
             ajustes.AtajosDisposicion = doc.DocumentElement.GetAttribute("atajosDisposicion") == "true";
+            ajustes.SoloAlReabrir = doc.DocumentElement.GetAttribute("soloAlReabrir") == "true";
             ajustes.Idioma = doc.DocumentElement.GetAttribute("idioma");
             foreach (XmlElement e in doc.DocumentElement.SelectNodes("excluido"))
                 if (e.InnerText.Trim().Length > 0) ajustes.Excluidos.Add(e.InnerText.Trim());
@@ -43,6 +52,7 @@ sealed class Ajustes {
         raiz.SetAttribute("colocar", XmlConvert.ToString(Colocar));
         raiz.SetAttribute("todas", XmlConvert.ToString(Todas));
         raiz.SetAttribute("atajosDisposicion", XmlConvert.ToString(AtajosDisposicion));
+        raiz.SetAttribute("soloAlReabrir", XmlConvert.ToString(SoloAlReabrir));
         raiz.SetAttribute("idioma", Idioma ?? "");
         foreach (string nombre in Excluidos) {
             var e = doc.CreateElement("excluido");

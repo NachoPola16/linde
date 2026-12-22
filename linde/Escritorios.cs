@@ -44,6 +44,7 @@ sealed class Escritorios : IDisposable {
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
 
     static readonly Guid ClaseShell = new Guid("C2F03A33-21F5-47FA-B4BB-156362A2F239");
     static readonly Guid ServicioEscritorios = new Guid("C5E0CDCA-7B6E-41B2-9FC4-D93975CC467B");
@@ -66,11 +67,14 @@ sealed class Escritorios : IDisposable {
     bool congelado, pendiente, leyendoOrden, procesandoFoco;
     HashSet<IntPtr> gestionadas = new HashSet<IntPtr>();
     bool recordarOrden = true;
+    // Desktops whose whole order is still to be put back after a monitor recovery.
+    readonly HashSet<Guid> porReponer = new HashSet<Guid>();
+    public bool Todas;   // remember the order even with nothing pinned, so a recovery can put all of it back
 
     public bool RecordarOrden {
         set {
             recordarOrden = value;
-            if (!value) { orden.Clear(); pendiente = false; }
+            if (!value) { orden.Clear(); porReponer.Clear(); pendiente = false; }
         }
     }
 
@@ -317,7 +321,7 @@ sealed class Escritorios : IDisposable {
     }
 
     void CambioFoco(IntPtr h, uint tipo, IntPtr ventana, int objeto, int hijo, uint hilo, uint momento) {
-        if (!recordarOrden || congelado || leyendoOrden || procesandoFoco || gestionadas.Count == 0) return;
+        if (!recordarOrden || congelado || leyendoOrden || procesandoFoco || gestionadas.Count == 0 && !Todas) return;
         procesandoFoco = true;
         try {
             // Consultar sin caché para no guardar en el escritorio de salida el orden del destino.
@@ -331,14 +335,14 @@ sealed class Escritorios : IDisposable {
     void AlLlegar(bool capturar) {
         var antes = enPantalla;
         if (!SeguirEscritorio()) return;
-        if (enPantalla != antes) RestaurarOrden(gestionadas);
+        if (enPantalla != antes) RestaurarOrden(AReponer(gestionadas));
         else if (capturar && !pendiente) Capturar();
     }
 
     // Called often (every 30 ms) so a desktop change is noticed even without a focus event.
     public void Seguir(HashSet<IntPtr> managed) {
         gestionadas = managed;
-        if (!recordarOrden || congelado || leyendoOrden || procesandoFoco || managed.Count == 0) return;
+        if (!recordarOrden || congelado || leyendoOrden || procesandoFoco || managed.Count == 0 && !Todas) return;
         procesandoFoco = true;
         try { AlLlegar(false); }
         catch (Exception ex) { Principal.Log("Orden al seguir el escritorio: " + ex.Message); }
@@ -368,21 +372,22 @@ sealed class Escritorios : IDisposable {
         try {
             var conexion = publico;
             var visibles = VentanasVisibles();
-            if (conexion == publico && visibles.Exists(gestionadas.Contains)) orden[enPantalla] = visibles;
+            if (conexion == publico && (Todas ? visibles.Count > 0 : visibles.Exists(gestionadas.Contains))) orden[enPantalla] = visibles;
         } finally { leyendoOrden = false; }
     }
 
     public void Ciclo(HashSet<IntPtr> managed, bool frozen) {
         gestionadas = managed;
         congelado = frozen;
-        if (!recordarOrden || managed.Count == 0 || !SeguirEscritorio() || frozen) return;
+        if (!recordarOrden || managed.Count == 0 && !Todas || !SeguirEscritorio() || frozen) return;
         if (pendiente) {
             if (DateTime.UtcNow < restaurarDesde) return;
-            RestaurarOrden(managed);
+            RestaurarOrden(AReponer(managed));
             // Windows can still reorder just after the animation: check once more.
             segundaPasada = !segundaPasada;
             if (segundaPasada) { restaurarDesde = DateTime.UtcNow.AddMilliseconds(300); return; }
             pendiente = false;
+            porReponer.Remove(enPantalla);
             proximaCaptura = DateTime.MinValue;
         }
         if (DateTime.UtcNow >= proximaCaptura) Capturar();
@@ -402,11 +407,39 @@ sealed class Escritorios : IDisposable {
 
     static bool EsTopmost(IntPtr hwnd) { return (Nat.GetWindowLong(hwnd, -20) & Topmost) != 0; }
 
+    // After a monitor recovery: the current desktop now, the rest as they are next visited.
+    public void RecuperarOrden(HashSet<IntPtr> managed) {
+        if (!Todas) { RestaurarOrden(managed); return; }
+        foreach (Guid id in orden.Keys) porReponer.Add(id);
+        porReponer.Remove(Actual());
+        RestaurarOrden(null);
+    }
+
+    // null stands for every window.
+    HashSet<IntPtr> AReponer(HashSet<IntPtr> managed) { return porReponer.Contains(enPantalla) ? null : managed; }
+
+    // Puts each window behind the one that was in front of it, topmost and ordinary ones apart.
+    static void Reordenar(List<IntPtr> deseadas) {
+        IntPtr encima = IntPtr.Zero, normal = IntPtr.Zero;
+        foreach (IntPtr ventana in deseadas) {
+            if (IsHungAppWindow(ventana)) continue;
+            bool topmost = EsTopmost(ventana);
+            IntPtr previa = topmost ? encima : normal;
+            if (previa != IntPtr.Zero) Nat.SetWindowPos(ventana, previa, 0, 0, 0, 0, SoloOrden);
+            if (topmost) encima = ventana; else normal = ventana;
+        }
+    }
+
     public void RestaurarOrden(HashSet<IntPtr> managed) {
         List<IntPtr> anterior;
         var actual = Actual();
         if (!recordarOrden || actual == Guid.Empty || !orden.TryGetValue(actual, out anterior)) return;
         var visibles = VentanasVisibles();
+        if (managed == null) {
+            var quedan = new HashSet<IntPtr>(visibles);
+            Reordenar(anterior.FindAll(quedan.Contains));
+            return;
+        }
         var presentes = new HashSet<IntPtr>(visibles);
         var deseadas = anterior.FindAll(presentes.Contains);
         for (int i = 0; i < deseadas.Count; i++) {

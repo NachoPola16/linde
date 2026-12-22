@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -118,6 +118,7 @@ class Principal : Form {
     int arranqueSiguiente;
     int colocacionesEnVuelo;
     bool guardadoAlSalir;
+    bool pausado;   // nothing is moved or saved on its own; not kept across restarts
     int pasadaSiguiente = -1; DateTime eventoEn = DateTime.MinValue; string motivo = "";
     static readonly string LogPath = Rutas.Log;
 
@@ -161,6 +162,9 @@ class Principal : Form {
         bandeja.Disposicion(GuardarDisposicion, RestaurarDisposicion, DeshacerDisposicion);
         bandeja.Nombradas(Nombradas, GuardarNombrada, RestaurarNombrada, BorrarNombrada);
         bandeja.Faltantes(AbrirFaltantes);
+        bandeja.Pausa(delegate { return pausado; }, Pausar);
+        bandeja.NoTocar(delegate { return disposicion.Programas(Rutas.Disposicion); });
+        bandeja.Historia(delegate { return Historial.Listar(Rutas.Historial); }, RestaurarDesde);
         bandeja.Actualizaciones(BuscarActualizaciones);
         AplicarAjustes();
         tick.Interval = 250; tick.Tick += delegate { Ciclo(); }; tick.Start();
@@ -192,6 +196,7 @@ class Principal : Form {
         ajustes.Monitores = nuevos.Monitores;
         ajustes.Colocar = nuevos.Colocar;
         ajustes.Todas = nuevos.Todas;
+        ajustes.SoloAlReabrir = nuevos.SoloAlReabrir;
         ajustes.Idioma = nuevos.Idioma;
         ajustes.AtajosDisposicion = nuevos.AtajosDisposicion;
         ajustes.Excluidos = new List<string>(nuevos.Excluidos);
@@ -202,6 +207,7 @@ class Principal : Form {
     void AplicarAjustes() {
         disposicion.Excluidos = new HashSet<string>(ajustes.Excluidos, StringComparer.OrdinalIgnoreCase);
         escritorios.RecordarOrden = ajustes.Orden;
+        escritorios.Todas = ajustes.Todas && ajustes.Monitores;
         if (!ajustes.Monitores) { pasadaSiguiente = -1; congelado = apagadas; }
         if (ajustes.Atajo && !atajoRegistrado) {
             atajoRegistrado = Nat.RegisterHotKey(Handle, IdAtajo, ModWin | ModAlt | ModSinRepetir, (uint)Keys.A);
@@ -265,7 +271,7 @@ class Principal : Form {
     void AutoguardarPeriodico() {
         try {
             // Con las pantallas cambiando o recolocando no se apunta: se guardarían posiciones a medias.
-            if (congelado || pasadaSiguiente >= 0) return;
+            if (pausado || congelado || pasadaSiguiente >= 0) return;
             if (!PuedeAutoguardar(ajustes != null && ajustes.Colocar, inicio, DateTime.Now, ColocacionesPendientes)) return;
             Autoguardar();
         } catch (Exception ex) { Log("No se pudo guardar la disposición automáticamente: " + ex.Message); }
@@ -277,6 +283,8 @@ class Principal : Form {
         try { Disposicion.ConservarAnterior(Rutas.Disposicion); }
         catch (Exception ex) { Log("No se pudo conservar la disposición anterior: " + ex.Message); }
         int total = disposicion.Guardar(Rutas.Disposicion, Firma(), true);
+        try { Historial.Archivar(Rutas.Disposicion, Rutas.Historial, DateTime.Now); }
+        catch (Exception ex) { Log("No se pudo archivar la disposición: " + ex.Message); }
         if (bandeja != null) bandeja.Estado(Textos.EstadoGuardada(DateTime.Now.ToString("t"), total));
         Log("Disposición guardada automáticamente (" + total + " ventanas" + (disposicion.Conservadas > 0 ? " + " + disposicion.Conservadas + " de programas cerrados" : "") + ")");
     }
@@ -284,7 +292,7 @@ class Principal : Form {
     void AutoguardarAlSalir() {
         if (ajustes == null || !ajustes.Colocar) return;
         // With the screens off or half restored the windows are not where the user left them.
-        if (guardadoAlSalir || congelado || pasadaSiguiente >= 0) return;
+        if (pausado || guardadoAlSalir || congelado || pasadaSiguiente >= 0) return;
         guardadoAlSalir = true;
         try { Autoguardar(); }
         catch (Exception ex) { Log("No se pudo guardar la disposición al cerrar la sesión: " + ex.Message); }
@@ -311,7 +319,7 @@ class Principal : Form {
     // A window appeared: it may be an app reopening, and the saved layout says where it was.
     void AlMostrar(IntPtr hook, uint tipo, IntPtr ventana, int objeto, int hijo, uint hilo, uint momento) {
         try {
-            if (objeto != 0 || hijo != 0 || ajustes == null || !ajustes.Colocar) return;
+            if (objeto != 0 || hijo != 0 || ajustes == null || !ajustes.Colocar || pausado) return;
             if (ventana == IntPtr.Zero || ventana == Handle || atendidas.Contains(Clave(ventana))) return;
             if (cola.Exists(delegate(Colocacion c) { return c.H == ventana; })) return;
             cola.Add(new Colocacion { H = ventana, Cuando = DateTime.Now.AddMilliseconds(700) });
@@ -355,6 +363,11 @@ class Principal : Form {
             return;
         }
         bool anclada = gestor.Activas.Contains(h);
+        // A new window of a program that was already running stays where it opened, if the user asked so.
+        if (ajustes.SoloAlReabrir && c.Intento == 0 && !disposicion.RecienArrancado(h)) {
+            atendidas.Add(atender);
+            return;
+        }
         if (c.Intento == 1) {
             // Only insist if the user is not working in that window.
             if (!PrimerPlano(h) && c.Elegida != null) disposicion.ColocarAlAbrir(h, c.Elegida, !anclada);
@@ -496,7 +509,7 @@ class Principal : Form {
     // Quitting (tray menu, update, --salir): the layout is current as of now, unless the screens are changing.
     void GuardarAlSalirDelResidente() {
         try {
-            if (congelado || pasadaSiguiente >= 0 || guardadoAlSalir) return;
+            if (pausado || congelado || pasadaSiguiente >= 0 || guardadoAlSalir) return;
             if (!PuedeGuardarAlSalir(ajustes != null && ajustes.Colocar, arranqueDeSesion, DateTime.Now - inicio, ColocacionesPendientes)) return;
             guardadoAlSalir = true;
             Autoguardar();
@@ -598,7 +611,20 @@ class Principal : Form {
         int movidas = disposicion.Restaurar(firma, Seguidas(), porque);
         if (movidas < 0) { Log("[" + porque + "] sin posiciones guardadas para estos monitores: " + firma); return; }
         if (movidas == 0) Log("[" + porque + "] todo en su sitio");
-        escritorios.RestaurarOrden(gestor.Activas);
+        escritorios.RecuperarOrden(gestor.Activas);
+    }
+
+    public void Pausar(bool pausar) {
+        if (pausar == pausado) return;
+        pausado = pausar;
+        if (pausado) {
+            cola.Clear();
+            arranqueSiguiente = colocacionesArranque.Length;   // the start is long gone by the time it resumes
+            pasadaSiguiente = -1;
+            congelado = apagadas;
+        }
+        if (bandeja != null) bandeja.Estado(pausado ? Textos.EstadoPausado : "Linde");
+        Log(pausado ? "En pausa: no se mueven ventanas ni se guarda la disposición solo." : "Se reanuda.");
     }
 
     public string GuardarDisposicion() {
@@ -762,7 +788,7 @@ class Principal : Form {
         // los cambios de monitor con las pantallas apagadas no recolocan nada: se espera al aviso de encendido
         if (apagadas && porque == "cambio de monitores") { congelado = true; return; }
         apagadas = false;
-        if (!ajustes.Monitores) { congelado = false; pasadaSiguiente = -1; firmaDesde = DateTime.Now; return; }
+        if (!ajustes.Monitores || pausado) { congelado = false; pasadaSiguiente = -1; firmaDesde = DateTime.Now; return; }
         congelado = true; motivo = porque; eventoEn = DateTime.Now; pasadaSiguiente = 0;
         Log("Evento: " + porque + " -> recolocacion en " + string.Join("/", Array.ConvertAll(Pasadas, delegate (int x) { return (x / 1000).ToString(); })) + " s");
     }
@@ -784,8 +810,62 @@ class Principal : Form {
         return resultado;
     }
 
+    // Orders from another linde.exe: --guardar, --restaurar, --pausar, --reanudar. The answer is the exit code of
+    // that process. The work is left for later: COM refuses calls out while a sent message is being handled.
+    const int WM_COPYDATA = 0x004A;
+    static readonly IntPtr MarcaOrden = new IntPtr(0x4C4E4445);
+    [StructLayout(LayoutKind.Sequential)] struct Paquete { public IntPtr Marca; public int Bytes; public IntPtr Datos; }
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, ref Paquete l, uint opciones, uint espera, out IntPtr resultado);
+
+    int RecibirOrden(string orden, string nombre) {
+        Func<string> accion;
+        if (orden == "--pausar") accion = delegate { Pausar(true); return Textos.AvisoPausado; };
+        else if (orden == "--reanudar") accion = delegate { Pausar(false); return Textos.AvisoReanudado; };
+        else if (orden == "--guardar") {
+            if (nombre.Length > 0 && Rutas.NombreLimpio(nombre).Length == 0) return 1;
+            accion = delegate { return nombre.Length == 0 ? GuardarDisposicion() : GuardarNombrada(nombre); };
+        } else if (orden == "--restaurar") {
+            string ruta = nombre.Length == 0 ? Rutas.Disposicion : Rutas.DisposicionNombrada(nombre);
+            if (!File.Exists(ruta)) return 1;
+            // No preview: whoever scripts this wants the windows moved.
+            accion = delegate {
+                var plan = disposicion.PlanRestaurar(ruta, Firma());
+                if (plan == null) return Textos.DisposicionNoHay;
+                int movidas = disposicion.Aplicar(plan);
+                Log("Disposicion restaurada por orden: " + movidas + " ventanas movidas.");
+                return Textos.DisposicionRecolocadas(movidas);
+            };
+        } else return 3;
+        BeginInvoke(new Action(delegate {
+            try { bandeja.Aviso(accion()); }
+            catch (Exception ex) { Log(orden + ": " + ex.Message); }
+        }));
+        return 0;
+    }
+
+    static int EnviarOrden(string orden, string nombre) {
+        IntPtr ventana = Oculta();
+        if (ventana == IntPtr.Zero) return 2;
+        string texto = orden + "\n" + nombre;
+        var datos = Marshal.StringToHGlobalUni(texto);
+        try {
+            var paquete = new Paquete { Marca = MarcaOrden, Bytes = texto.Length * 2, Datos = datos };
+            IntPtr resultado;
+            if (SendMessageTimeout(ventana, WM_COPYDATA, IntPtr.Zero, ref paquete, 0x0002, 10000, out resultado) == IntPtr.Zero) return 2;
+            return resultado == IntPtr.Zero ? 2 : resultado.ToInt32() - 1;   // 0: an older Linde that ignores orders
+        } finally { Marshal.FreeHGlobal(datos); }
+    }
+
     protected override void WndProc(ref Message m) {
         try {
+            if (m.Msg == WM_COPYDATA && bandeja != null) {
+                var paquete = (Paquete)Marshal.PtrToStructure(m.LParam, typeof(Paquete));
+                if (paquete.Marca == MarcaOrden && paquete.Bytes > 0 && paquete.Bytes < 2000) {
+                    string[] partes = Marshal.PtrToStringUni(paquete.Datos, paquete.Bytes / 2).Split(new[] { '\n' }, 2);
+                    m.Result = new IntPtr(1 + RecibirOrden(partes[0], partes.Length > 1 ? partes[1] : ""));
+                    return;
+                }
+            }
             if (m.Msg != 0 && m.Msg == MsgAbrirPanel && bandeja != null) {
                 bandeja.Abrir();
                 return;
@@ -894,6 +974,8 @@ class Principal : Form {
             if (evento == "encender") return Nat.PostMessage(h, WM_APP + 2, IntPtr.Zero, IntPtr.Zero) ? 0 : 2;
             return 3;
         }
+        if (opcion == "--guardar" || opcion == "--restaurar" || opcion == "--pausar" || opcion == "--reanudar")
+            return EnviarOrden(opcion, a.Length > 1 ? a[1] : "");
         if (opcion != "--panel" && opcion != "--bandeja") return 3;
 
         Application.EnableVisualStyles();
