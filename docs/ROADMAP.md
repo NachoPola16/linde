@@ -9,7 +9,9 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - **Solo cuando el programa acaba de arrancar** (off by default): new windows of a program already running stay where they open.
 - **Volver a como estaba**: hourly and daily copies of the automatic layout, restored with the usual preview.
 - **Command line**: `--guardar`, `--restaurar`, `--pausar`, `--reanudar`.
-- **Window order of every window** comes back after a display change when unpinned windows are recovered, which was the last thing PersistentWindows did and Linde did not.
+- **Window order of every window** comes back after a display change when unpinned windows are recovered, which was the last thing PersistentWindows did and Linde did not. The current desktop is reordered at once, the others when next visited.
+
+**Where it stands (22 December 2026).** The unit tests and 21 end-to-end checks pass in the winlab VM. On the physical PC 1.8.0 runs on its own since that day, with PersistentWindows closed and its sign-in task disabled but not uninstalled; it records and saves the layout without errors. Still to be checked there: screens off and on, a monitor unplugged, a restart of Windows, a remote session, and the new tray entries and command line. The new translations have not been read by native speakers.
 
 ## 1.7.3 — Saved places that stay saved, and no dialog when a window opens
 
@@ -66,7 +68,7 @@ On Windows 11 build 26300 (26H2) the virtual desktops keep their names between r
 | Still to do | How to tell it works |
 | --- | --- |
 | **Check on real monitors**: mixed DPI, a remote session with another resolution and the physical cables. Sleep and wake, unplug and replug, minimized windows and positions kept per monitor arrangement are already checked (see below). | A transient single-screen state never overwrites the two-screen positions. |
-| **Try placing windows as apps reopen** in real use: an app that reopens several windows by itself (VS Code, Firefox) should get each one back in its own place and on its own desktop, asking before an ambiguous match. 1.5.0 also places the windows that were already open at start, without asking. | Reboot, open apps in another order, two windows of one app on different desktops. |
+| **Try placing windows as apps reopen** in real use: an app that reopens several windows by itself (VS Code, Firefox) should get each one back in its own place and on its own desktop, leaving an ambiguous one where it opened. 1.5.0 also places the windows that were already open at start, without asking. | Reboot, open apps in another order, two windows of one app on different desktops. |
 
 ## What is already checked
 
