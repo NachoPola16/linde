@@ -2,6 +2,14 @@
 
 Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new. Version 1.6.1 stops a shutdown from emptying the saved layout. Version 1.7.0 adds named layouts, a restore preview with undo, excluded programs and opening the programs that are missing.
 
+## 1.8.1 — A restart keeps what was saved at shutdown
+
+- **The layout saved at shutdown no longer drops a window's desktop or writes it twice**: saving looked at open windows twice and asked Windows for each desktop during sign-out. When a program vanished between the two passes, its fresh entry had no desktop and the old entry was kept too, or the fresh one replaced it without desktop. A single pass now records each window and the programs that have one, skips windows whose program is already gone, and when Windows does not answer for the desktop, keeps the desktop, name and position of the window's earlier entry.
+- **An entry without a desktop no longer makes a clear place ambiguous**: when every saved match has the same rectangle, the entries that know their desktop decide; the window goes back there, desktop included. Only two different known desktops still leave it where it opened. This is what left VS Code's `pu.png` unmaximized after the restart of 25 December.
+- **The mouse wheel no longer changes a closed drop-down**: passing the wheel over a closed list, such as Language in Settings, leaves its value alone; inside an open list it still scrolls.
+
+**Where it stands (25 December 2026).** PersistentWindows was uninstalled from the physical PC after its real restart on 25 December showed the two problems above; the patched 1.8.1 replaces it there. The unit tests and end-to-end checks pass, and a real restart of the winlab VM with three open windows (one maximized) brought all three back to their saved places and desktops, with no ambiguous entry in the log. Still to check on the physical PC: screens off and on, a monitor unplugged, another restart, a remote session, and the tray entries and command line. The new translations have not been read by native speakers.
+
 ## 1.8.0 — Pause, leave alone, go back
 
 - **Pausar Linde** in the tray: nothing is moved or saved on its own until resumed; pins stay.

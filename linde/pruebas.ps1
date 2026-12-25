@@ -31,6 +31,8 @@ using System.Windows.Forms;
 using System.Xml;
 
 static class Pruebas {
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
     sealed class VentanaPrueba : Form {
         protected override bool ShowWithoutActivation { get { return true; } }
     }
@@ -863,6 +865,30 @@ static class Pruebas {
             Verificar(devueltas.Count == devueltasAntes, "una disposicion sin escritorio no mueve la ventana de escritorio");
             File.Delete(archivo);
 
+            // The shell can stop answering while Windows closes the session: the open window keeps the
+            // desktop of its previous place, and the layout holds one entry, not a blank duplicate.
+            string apagado = Path.ChangeExtension(ruta, ".apagado.xml");
+            if (File.Exists(apagado)) File.Delete(apagado);
+            disposicion.EscritorioDe = delegate { return escritorio; };
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 220, 230, 400, 250, 0x14);
+            Thread.Sleep(100);
+            disposicion.Guardar(apagado, Pantallas.Firma(reales));
+            disposicion.EscritorioDe = delegate { return Guid.Empty; };
+            disposicion.Guardar(apagado, Pantallas.Firma(reales));
+            var docApagado = new XmlDocument();
+            docApagado.Load(apagado);
+            int nuestras = 0;
+            bool conservaEscritorio = false;
+            foreach (XmlElement e in docApagado.SelectNodes("disposiciones/monitores/ventana"))
+                if (e.GetAttribute("titulo") == "Posicion") {
+                    nuestras++;
+                    conservaEscritorio = e.GetAttribute("escritorio") == escritorio.ToString("D");
+                }
+            Verificar(nuestras == 1 && conservaEscritorio,
+                "si el escritorio no responde al guardar se conserva el anterior y no queda una entrada repetida");
+            File.Delete(apagado);
+            disposicion.EscritorioDe = delegate { return escritorio; };
+
             // Minimized by something else while the screens were off: it comes back, once per sequence.
             Nat.ShowWindow(ventana.Handle, 6);
             Thread.Sleep(150);
@@ -965,6 +991,32 @@ static class Pruebas {
             File.Delete(nueva);
         }
         Console.WriteLine("OK window positions");
+    }
+
+    // La rueda del raton sobre un desplegable cerrado no cambia su valor.
+    static void RuedaDelRaton() {
+        using (var form = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Left = 0, Top = 0, Width = 320, Height = 180 }) {
+            var combo = new ComboLinde { Left = 20, Top = 20, Width = 220 };
+            var otro = new Button { Left = 20, Top = 80, Width = 100, Text = "otro" };
+            combo.Items.Add("uno"); combo.Items.Add("dos"); combo.Items.Add("tres");
+            combo.SelectedIndex = 0;
+            form.Controls.Add(combo);
+            form.Controls.Add(otro);
+            form.Show();
+            combo.Focus();
+            Application.DoEvents();
+            IntPtr rueda = new IntPtr(unchecked((int)(-120 << 16)));
+            IntPtr punto = new IntPtr((20 << 16) | 40);
+            SendMessage(combo.Handle, 0x020A, rueda, punto);
+            Application.DoEvents();
+            Verificar(combo.SelectedIndex == 0, "la rueda no cambia el desplegable cerrado con el foco");
+            otro.Focus();
+            Application.DoEvents();
+            SendMessage(combo.Handle, 0x020A, rueda, punto);
+            Application.DoEvents();
+            Verificar(combo.SelectedIndex == 0, "la rueda no cambia el desplegable cerrado al pasar por encima");
+        }
+        Console.WriteLine("OK mouse wheel");
     }
 
     static void Rechaza(Action accion, string detalle) {
@@ -1216,6 +1268,14 @@ static class Pruebas {
         Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { uno, igual }) == uno, "dos entradas del mismo sitio no son una duda");
         Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { uno, distinto }) == null, "dos sitios distintos: no se toca");
         Verificar(Disposicion.Unica(new List<Disposicion.Sitio>()) == null, "sin candidatos no hay sitio");
+        var conEscritorio = new Disposicion.Sitio { L = 1, T = 2, W = 3, H = 4, Escritorio = new Guid("11111111-2222-3333-4444-555555555555") };
+        var otroEscritorio = new Disposicion.Sitio { L = 1, T = 2, W = 3, H = 4, Escritorio = new Guid("66666666-7777-8888-9999-aaaaaaaaaaaa") };
+        Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { uno, conEscritorio }) == conEscritorio,
+            "una entrada sin escritorio no impide usar la que si lo conoce");
+        Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { conEscritorio, uno }) == conEscritorio,
+            "el orden de las entradas no cambia la eleccion");
+        Verificar(Disposicion.Unica(new List<Disposicion.Sitio> { conEscritorio, otroEscritorio }) == null,
+            "dos escritorios distintos siguen siendo una duda");
 
         // The log keeps one earlier file instead of starting from nothing.
         string registro = Path.ChangeExtension(ruta, ".registro.log");
@@ -1259,6 +1319,7 @@ static class Pruebas {
                 SitiosQueNoSePierden(Path.Combine(args[0], "sitios.xml"));
                 FuncionesNuevas(escritorios, args[0]);
                 ComprobarActualizaciones();
+                RuedaDelRaton();
                 var gestor = new GestorReglas(escritorios, h => false, (h, valor) => true, Path.Combine(args[0], "panel.xml"));
                 using (var bandeja = new Bandeja(gestor, escritorios)) {
                     bandeja.Abrir();

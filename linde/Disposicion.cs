@@ -448,45 +448,56 @@ sealed class Disposicion {
         var grupo = doc.CreateElement("monitores");
         grupo.SetAttribute("firma", firma);
         var pantallas = FuentePantallas();
+        var ventanas = Ventanas(delegate { return true; });
+        // Programs with a window open now refresh their places; the others keep their saved ones: at
+        // shutdown Windows has already closed them, and forgetting them would leave nothing to put
+        // back at the next start. A single enumeration keeps both lists in step while windows close.
+        var abiertos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int total = 0;
-        foreach (IntPtr h in Ventanas(delegate { return true; })) {
+        foreach (IntPtr h in ventanas) {
             var s = Nat.IsIconic(h) ? LeerMinimizada(h) : Leer(h);
             if (s == null) continue;
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
             string exeActual = Exe(pid);
-            if (EsExcluido(exeActual)) continue;
+            if (exeActual.Length == 0 || EsExcluido(exeActual)) continue;
+            string clase = Clase(h), titulo = Titulo(h);
             var nodo = doc.CreateElement("ventana");
             nodo.SetAttribute("exe", exeActual);
-            nodo.SetAttribute("clase", Clase(h));
-            nodo.SetAttribute("titulo", Titulo(h));
+            nodo.SetAttribute("clase", clase);
+            nodo.SetAttribute("titulo", titulo);
             Situar(s, h, pantallas);
             if (s.Mon != null) {
                 nodo.SetAttribute("monitor", s.Mon);
                 nodo.SetAttribute("origen", Numeros(s.Ox, s.Oy));
             }
             var escritorio = EscritorioDe(h);
+            XmlElement previa = null;
+            if (escritorio == Guid.Empty && (previa = PreviaConEscritorio(previas, exeActual, clase, titulo)) != null) {
+                // The shell did not answer while the session was closing: keep the desktop the last save knew.
+                Guid id;
+                if (Guid.TryParse(previa.GetAttribute("escritorio"), out id)) escritorio = id;
+            }
             if (escritorio != Guid.Empty) {
                 nodo.SetAttribute("escritorio", escritorio.ToString("D"));
                 // El GUID cambia en cada arranque; el nombre y la posicion permiten reconocerlo despues.
-                string nombre = NombreDe(escritorio);
-                if (!string.IsNullOrEmpty(nombre)) nodo.SetAttribute("nombre", nombre);
-                int indice = IndiceDe(escritorio);
-                if (indice > 0) nodo.SetAttribute("indice", indice.ToString(CultureInfo.InvariantCulture));
+                if (previa != null && previa.HasAttribute("nombre")) nodo.SetAttribute("nombre", previa.GetAttribute("nombre"));
+                else {
+                    string nombre = NombreDe(escritorio);
+                    if (!string.IsNullOrEmpty(nombre)) nodo.SetAttribute("nombre", nombre);
+                }
+                if (previa != null && previa.HasAttribute("indice")) nodo.SetAttribute("indice", previa.GetAttribute("indice"));
+                else {
+                    int indice = IndiceDe(escritorio);
+                    if (indice > 0) nodo.SetAttribute("indice", indice.ToString(CultureInfo.InvariantCulture));
+                }
             }
             var r = s.Wp.rcNormalPosition;
             nodo.SetAttribute("sitio", Numeros(s.L, s.T, s.W, s.H, s.Maximizada ? 1 : 0, r.Left, r.Top, r.Right, r.Bottom));
             nodo.SetAttribute("visto", hoy);
             grupo.AppendChild(nodo);
+            abiertos.Add(Programa(exeActual));
             total++;
-        }
-        // Programs with no window open now keep their saved places: at shutdown Windows has already closed
-        // them, and forgetting them would leave nothing to put back at the next start.
-        var abiertos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (IntPtr h in Ventanas(delegate { return true; })) {
-            uint pid;
-            Nat.GetWindowThreadProcessId(h, out pid);
-            abiertos.Add(Programa(Exe(pid)));
         }
         Conservadas = 0;
         foreach (XmlNode v in previas) {
@@ -506,6 +517,22 @@ sealed class Disposicion {
         if (File.Exists(ruta)) File.Replace(temporal, ruta, null);
         else File.Move(temporal, ruta);
         return total;
+    }
+
+    // The saved entry of this same window that still knows its desktop (exactly one distinct desktop).
+    static XmlElement PreviaConEscritorio(List<XmlNode> previas, string exe, string clase, string titulo) {
+        XmlElement encontrada = null;
+        Guid id = Guid.Empty;
+        foreach (XmlNode v in previas) {
+            var e = v as XmlElement;
+            if (e == null || e.GetAttribute("clase") != clase || e.GetAttribute("titulo") != titulo ||
+                !MismoPrograma(e.GetAttribute("exe"), exe)) continue;
+            Guid guardado;
+            if (!Guid.TryParse(e.GetAttribute("escritorio"), out guardado) || guardado == Guid.Empty) continue;
+            if (id == Guid.Empty) { id = guardado; encontrada = e; }
+            else if (id != guardado) return null;
+        }
+        return encontrada;
     }
 
     static string Numeros(params int[] valores) {
@@ -679,11 +706,20 @@ sealed class Disposicion {
     }
 
     // The place to use when the candidates agree on it (the same rectangle and desktop), null when they differ.
+    // A candidate whose desktop is unknown does not veto one that still knows it: the same place saved
+    // twice, once without a desktop by a failed shell query, is still one place.
     internal static Sitio Unica(List<Sitio> candidatas) {
         if (candidatas.Count == 0) return null;
         var a = candidatas[0];
-        return candidatas.TrueForAll(s => s.L == a.L && s.T == a.T && s.W == a.W && s.H == a.H &&
-            s.Maximizada == a.Maximizada && s.Escritorio == a.Escritorio) ? a : null;
+        foreach (var s in candidatas)
+            if (s.L != a.L || s.T != a.T || s.W != a.W || s.H != a.H || s.Maximizada != a.Maximizada) return null;
+        Sitio elegida = a;
+        foreach (var s in candidatas) {
+            if (s.Escritorio == Guid.Empty) continue;
+            if (elegida.Escritorio == Guid.Empty) elegida = s;
+            else if (elegida.Escritorio != s.Escritorio) return null;
+        }
+        return elegida;
     }
 
     // Puts a window that just opened where it was, and back on its virtual desktop when its pins allow it.

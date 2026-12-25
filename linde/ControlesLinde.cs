@@ -153,6 +153,13 @@ sealed class ComboLinde : ComboBox {
         if (!SystemInformation.HighContrast) ItemHeight = Font.Height + 12;
     }
 
+    // La rueda del raton no cambia el valor al pasar por encima del desplegable cerrado; con la lista
+    // abierta sigue sirviendo para recorrerla.
+    protected override void WndProc(ref Message m) {
+        if (m.Msg == 0x020A && !DroppedDown) return;   // WM_MOUSEWHEEL
+        base.WndProc(ref m);
+    }
+
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); encima = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); encima = false; Invalidate(); }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }

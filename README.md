@@ -53,7 +53,7 @@ With **Colocar las ventanas al abrirse donde estaban** on, a window that an app 
 
 ## Settings
 
-Click **Ajustes…** in the panel or in the tray menu. The first four are on by default (starting with Windows reflects what is set now), and changes apply when you click **Guardar cambios**.
+Click **Ajustes…** in the panel or in the tray menu. The first four are on by default (starting with Windows reflects what is set now), and changes apply when you click **Guardar cambios**. The mouse wheel leaves a closed drop-down unchanged; it only moves the choice while the list is open.
 
 | Setting | When it is off |
 | --- | --- |
