@@ -311,6 +311,12 @@ sealed class PanelAnclajes : VentanaLinde {
         Dock = DockStyle.Fill, BackColor = TemaLinde.Superficie, BorderStyle = BorderStyle.None,
         IntegralHeight = false, AccessibleName = Textos.PanelVentanasAncladas
     };
+    // The windows that are open and not pinned, under the pinned ones.
+    readonly ListBox abiertas = new ListaVentanas {
+        DosLineas = true, Dock = DockStyle.Fill, BackColor = TemaLinde.Superficie, BorderStyle = BorderStyle.None,
+        IntegralHeight = false, AccessibleName = Textos.PanelVentanasDeEsteEscritorio
+    };
+    readonly Button anclarAbierta = Boton(Textos.PanelBotonAnclar);
     readonly ToolTip rotulo = new ToolTip();
     int filaRotulo = -1;
     readonly Label estado = new Label {
@@ -363,8 +369,8 @@ sealed class PanelAnclajes : VentanaLinde {
         Font = cuerpoTexto;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(790, 445);
-        MinimumSize = new Size(660, 430);
+        ClientSize = new Size(790, 660);
+        MinimumSize = new Size(660, 560);
 
         var cuerpo = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(22, 18, 22, 14) };
         cuerpo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
@@ -389,7 +395,7 @@ sealed class PanelAnclajes : VentanaLinde {
         var lateral = new Panel { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0), Tag = "superficie" };
         lateral.Controls.Add(reglas);
         lateral.Controls.Add(vacio);
-        cuerpo.Controls.Add(lateral, 0, 3);
+        cuerpo.Controls.Add(Izquierda(lateral), 0, 3);
         cuerpo.Controls.Add(DisposicionDetalle(), 1, 3);
         MostrarAyuda();
         cuerpo.Controls.Add(ayuda, 0, 4);
@@ -434,6 +440,13 @@ sealed class PanelAnclajes : VentanaLinde {
             var opcion = fila < 0 || fila >= reglas.Items.Count ? null : (Opcion<Regla>)reglas.Items[fila];
             rotulo.SetToolTip(reglas, opcion == null ? "" : opcion.Valor.Nombre);
         };
+        anclarAbierta.Click += delegate { AnclarAbierta(); };
+        abiertas.DoubleClick += delegate { AnclarAbierta(); };
+        abiertas.KeyDown += delegate(object sender, KeyEventArgs e) {
+            if (e.KeyCode == Keys.Enter) { e.Handled = true; AnclarAbierta(); }
+        };
+        abiertas.SelectedIndexChanged += delegate { anclarAbierta.Enabled = abiertas.SelectedIndex >= 0; };
+        anclarAbierta.Enabled = false;
         refresco.Tick += delegate { Refrescar(); };
         Refrescar();
         refresco.Start();
@@ -442,6 +455,66 @@ sealed class PanelAnclajes : VentanaLinde {
     protected override bool ProcessCmdKey(ref Message msg, Keys tecla) {
         if (tecla == Keys.Escape) { Close(); return true; }
         return base.ProcessCmdKey(ref msg, tecla);
+    }
+
+    TableLayoutPanel Izquierda(Control ancladas) {
+        var columna = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Margin = Padding.Empty };
+        columna.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        columna.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        columna.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+        columna.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        columna.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        columna.Controls.Add(ancladas, 0, 0);
+        columna.SetColumnSpan(ancladas, 2);
+        var cabecera = Cabecera(Textos.PanelVentanasDeEsteEscritorio);
+        cabecera.Anchor = AnchorStyles.Left;
+        columna.Controls.Add(cabecera, 0, 1);
+        anclarAbierta.Anchor = AnchorStyles.Right;
+        columna.Controls.Add(anclarAbierta, 1, 1);
+        var caja = new Panel { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0), Tag = "superficie" };
+        caja.Controls.Add(abiertas);
+        columna.Controls.Add(caja, 0, 2);
+        columna.SetColumnSpan(caja, 2);
+        return columna;
+    }
+
+    // Rebuilt only when something changed, keeping the selected window and the scroll position.
+    void RefrescarAbiertas() {
+        var ahora = gestor.Abiertas();
+        bool igual = ahora.Count == abiertas.Items.Count;
+        for (int i = 0; igual && i < ahora.Count; i++) {
+            var fila = (Opcion<IntPtr>)abiertas.Items[i];
+            igual = fila.Valor == ahora[i].Ventana && fila.Titulo == ahora[i].Titulo && fila.Detalle == ahora[i].Detalle;
+        }
+        if (igual) return;
+        var elegida = abiertas.SelectedItem as Opcion<IntPtr>;
+        int arriba = abiertas.TopIndex;
+        abiertas.BeginUpdate();
+        try {
+            abiertas.Items.Clear();
+            foreach (var v in ahora) {
+                int i = abiertas.Items.Add(new Opcion<IntPtr>(v.Ventana, v.Titulo, v.Detalle));
+                if (elegida != null && elegida.Valor == v.Ventana) abiertas.SelectedIndex = i;
+            }
+            if (abiertas.Items.Count > 0) abiertas.TopIndex = Math.Min(arriba, abiertas.Items.Count - 1);
+        } finally { abiertas.EndUpdate(); }
+        anclarAbierta.Enabled = abiertas.SelectedIndex >= 0;
+    }
+
+    void AnclarAbierta() {
+        var elegida = abiertas.SelectedItem as Opcion<IntPtr>;
+        if (elegida == null) return;
+        avisoSelector = null;
+        try {
+            Ejecutar(delegate {
+                if (!gestor.DisponiblesParaAnclar().ContainsKey(elegida.Valor))
+                    throw new InvalidOperationException(Textos.ReglaVentanaNoDisponible);
+                var creada = gestor.AnclarSeleccionada(elegida.Valor);
+                Refrescar();
+                reglas.SelectedIndex = gestor.Reglas.IndexOf(creada);
+            });
+        } catch (Exception ex) { MostrarError(ex.Message); }
+        finally { gestor.CerrarSelectorAnclaje(); }
     }
 
     void MostrarAyuda() {
@@ -498,6 +571,7 @@ sealed class PanelAnclajes : VentanaLinde {
     }
 
     void Refrescar() {
+        RefrescarAbiertas();
         var anterior = seleccion;
         var filas = gestor.Reglas;
         bool cambiaron = filas.Count != reglas.Items.Count;

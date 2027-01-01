@@ -740,7 +740,36 @@ sealed class GestorReglas {
     // "Code · Proyectos": what tells two windows of the picker apart.
     public string DetalleCandidata(IntPtr h) {
         VentanaRegla ventana;
-        if (!candidatasAnclaje.TryGetValue(h, out ventana) || ventana == null) return "";
+        return candidatasAnclaje.TryGetValue(h, out ventana) && ventana != null ? DetalleDe(h, ventana) : "";
+    }
+
+    public sealed class Abierta {
+        public IntPtr Ventana;
+        public string Titulo, Detalle;
+    }
+
+    // Open windows that are not pinned, for the list of the panel. Read only: the picker's marks are left alone.
+    public List<Abierta> Abiertas() {
+        var ventanas = new List<IntPtr>();
+        Nat.EnumWindows(delegate(IntPtr h, IntPtr l) { ventanas.Add(h); return true; }, IntPtr.Zero);
+        var resultado = new List<Abierta>();
+        foreach (var h in ventanas) {
+            if (!Anclable(h) || Vinculada(h) != null || anclada(h) != false) continue;
+            var ventana = Identificar(h);
+            if (ventana == null) continue;
+            resultado.Add(new Abierta { Ventana = h, Titulo = ventana.Nombre.Length > 0 ? ventana.Nombre : ventana.Clase,
+                Detalle = DetalleDe(h, ventana) });
+        }
+        // By program and desktop, not by z-order, so the list does not jump around as windows get the focus.
+        resultado.Sort((a, b) => {
+            int c = string.Compare(a.Detalle, b.Detalle, StringComparison.CurrentCultureIgnoreCase);
+            if (c == 0) c = string.Compare(a.Titulo, b.Titulo, StringComparison.CurrentCultureIgnoreCase);
+            return c != 0 ? c : a.Ventana.ToInt64().CompareTo(b.Ventana.ToInt64());
+        });
+        return resultado;
+    }
+
+    string DetalleDe(IntPtr h, VentanaRegla ventana) {
         string programa = PanelAnclajes.NombrePrograma(ventana.Aplicacion);
         if (PanelAnclajes.EsIdOpaco(programa)) {
             uint pid;

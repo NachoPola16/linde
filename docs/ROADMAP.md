@@ -7,8 +7,11 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - **A window opened later stays on the current desktop**: its position and size still come back. It returns to its saved desktop in the first five minutes after signing in, with **Abrir los programas que faltan**, with a restore, or always with the new setting **Devolver siempre las ventanas a su escritorio** (off by default), which also shows a notification saying where the window went.
 - **A pending pin no longer takes a new window** of a program that stayed open: position and "only candidate" only count when the program started after the pin lost its window.
 - **Pin window…** lists the windows of every desktop, with program and desktop.
+- **Open windows** under the pinned ones in the panel, ready to pin with a double-click, Enter or the button.
 - **Rectangles outside every monitor** are not saved or restored (the helper case below).
 - **Win+Alt+A** shows what it pinned or unpinned; **Esc** closes the panel; screen readers read the program and desktops of each row; the focused button is outlined.
+
+**Where it stands (1 January 2027).** The unit tests, the 27 checks of `pruebas-vm.ps1` and the cases with two virtual desktops pass in winlab, and 1.9.0 runs on the physical PC. Not published yet: it needs the `v1.9.0` tag. Still to check on the physical PC: screens off and on, a monitor unplugged, a remote session. The new translations have not been read by native speakers.
 
 ## Investigate off-screen helper windows (30 December 2026)
 
