@@ -11,7 +11,7 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - **Rectangles outside every monitor** are not saved or restored (the helper case below).
 - **Win+Alt+A** shows what it pinned or unpinned; **Esc** closes the panel; screen readers read the program and desktops of each row; the focused button is outlined.
 
-**Where it stands (1 January 2027).** The unit tests, the 27 checks of `pruebas-vm.ps1` and the cases with two virtual desktops pass in winlab, and 1.9.0 runs on the physical PC. Not published yet: it needs the `v1.9.0` tag. Still to check on the physical PC: screens off and on, a monitor unplugged, a remote session. The new translations have not been read by native speakers.
+**Where it stands (1 January 2027).** The unit tests, the checks of `pruebas-vm.ps1` and the cases with two virtual desktops pass in winlab, and 1.9.0 runs on the physical PC. Published as `v1.9.0`. Still to check on the physical PC: screens off and on, a monitor unplugged, a remote session. The new translations have not been read by native speakers.
 
 ## Investigate off-screen helper windows (30 December 2026)
 
