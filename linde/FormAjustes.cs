@@ -34,9 +34,11 @@ sealed class FormAjustes : VentanaLinde {
     List<string> excluidos = new List<string>();
     TableLayoutPanel panelOpciones;
     bool comprobando, cerrado;
+    readonly Ajustes vigentes;   // what this window does not show must survive saving
 
     public FormAjustes(Ajustes ajustes, Action<Ajustes> guardar) {
         this.guardar = guardar;
+        vigentes = ajustes;
         Text = Textos.AjustesTitulo;
         Font = texto;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -274,7 +276,7 @@ sealed class FormAjustes : VentanaLinde {
     void Guardar() {
         try {
             guardar(new Ajustes { Atajo = atajo.Checked, Orden = orden.Checked, Monitores = monitores.Checked,
-                Colocar = colocar.Checked, SoloAlReabrir = soloAlReabrir.Checked, Todas = todas.Checked, AtajosDisposicion = atajosDisp.Checked, Inicio = inicio.Checked, DevolverSiempre = devolver.Checked, Idioma = IdiomaElegido(),
+                Colocar = colocar.Checked, SoloAlReabrir = soloAlReabrir.Checked, Todas = todas.Checked, AtajosDisposicion = atajosDisp.Checked, Inicio = inicio.Checked, DevolverSiempre = devolver.Checked, TodasAbiertas = vigentes.TodasAbiertas, Idioma = IdiomaElegido(),
                 Excluidos = new List<string>(excluidos) });
             DialogResult = DialogResult.OK;
             Close();

@@ -12,6 +12,7 @@ sealed class Ajustes {
     public bool Todas;      // also record and recover windows that are not pinned
     public bool SoloAlReabrir;   // place a window as it opens only when its program has just started
     public bool DevolverSiempre;   // send a window back to its desktop whenever it opens, not only after signing in
+    public bool TodasAbiertas;   // the open windows of the panel: every desktop, not only the current one
     public string Idioma = "";   // code of the interface language; "" follows Windows
     public List<string> Excluidos = new List<string>();   // program names (exe) whose windows the saved layout never touches
     public bool Inicio;     // start with Windows; lives in the registry (see InicioWindows), not in ajustes.xml
@@ -37,6 +38,7 @@ sealed class Ajustes {
             ajustes.AtajosDisposicion = doc.DocumentElement.GetAttribute("atajosDisposicion") == "true";
             ajustes.SoloAlReabrir = doc.DocumentElement.GetAttribute("soloAlReabrir") == "true";
             ajustes.DevolverSiempre = doc.DocumentElement.GetAttribute("devolver") == "true";
+            ajustes.TodasAbiertas = doc.DocumentElement.GetAttribute("abiertas") == "todas";
             ajustes.Idioma = doc.DocumentElement.GetAttribute("idioma");
             foreach (XmlElement e in doc.DocumentElement.SelectNodes("excluido"))
                 if (e.InnerText.Trim().Length > 0) ajustes.Excluidos.Add(e.InnerText.Trim());
@@ -56,6 +58,7 @@ sealed class Ajustes {
         raiz.SetAttribute("atajosDisposicion", XmlConvert.ToString(AtajosDisposicion));
         raiz.SetAttribute("soloAlReabrir", XmlConvert.ToString(SoloAlReabrir));
         raiz.SetAttribute("devolver", XmlConvert.ToString(DevolverSiempre));
+        raiz.SetAttribute("abiertas", TodasAbiertas ? "todas" : "");
         raiz.SetAttribute("idioma", Idioma ?? "");
         foreach (string nombre in Excluidos) {
             var e = doc.CreateElement("excluido");

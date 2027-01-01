@@ -86,6 +86,32 @@ sealed class ListaVentanas : ListBox {
         DrawMode = DrawMode.OwnerDrawFixed;
     }
 
+    // A button drawn at the right of every row, such as "Pin"; Enter or a double click do the same.
+    public string Accion;
+    public event Action<int> AccionPulsada;
+
+    Rectangle Boton(Rectangle fila) {
+        int ancho = TextRenderer.MeasureText(Accion, Font).Width + 14, alto = Font.Height + 8;
+        return new Rectangle(fila.Right - ancho - 8, fila.Y + (fila.Height - alto) / 2, ancho, alto);
+    }
+
+    int BotonEn(Point punto) {
+        if (Accion == null) return -1;
+        int fila = IndexFromPoint(punto);
+        return fila >= 0 && fila < Items.Count && Boton(GetItemRectangle(fila)).Contains(punto) ? fila : -1;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        if (Accion != null) Cursor = BotonEn(e.Location) >= 0 ? Cursors.Hand : Cursors.Default;
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e) {
+        base.OnMouseUp(e);
+        int fila = e.Button == MouseButtons.Left ? BotonEn(e.Location) : -1;
+        if (fila >= 0 && AccionPulsada != null) AccionPulsada(fila);
+    }
+
     // Rows with a second line under the name, when the items have one.
     public bool DosLineas {
         get { return dosLineas; }
@@ -111,6 +137,14 @@ sealed class ListaVentanas : ListBox {
             e.Graphics.FillRectangle(relleno, e.Bounds);
         }
         Rectangle texto = Rectangle.Inflate(e.Bounds, -10, 0);
+        if (Accion != null) {
+            Rectangle boton = Boton(e.Bounds);
+            texto.Width = Math.Max(1, boton.Left - texto.X - 6);
+            using (var borde = new Pen(seleccionada ? TemaLinde.SobreAcento : TemaLinde.Secundario))
+                e.Graphics.DrawRectangle(borde, boton);
+            TextRenderer.DrawText(e.Graphics, Accion, Font, boton, seleccionada ? TemaLinde.SobreAcento : ForeColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
         var detalle = dosLineas ? Items[e.Index] as IDetalle : null;
         if (detalle != null && !string.IsNullOrEmpty(detalle.Detalle)) {
             int mitad = e.Bounds.Height / 2;

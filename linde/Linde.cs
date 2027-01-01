@@ -199,6 +199,7 @@ class Principal : Form {
         ajustes.Todas = nuevos.Todas;
         ajustes.SoloAlReabrir = nuevos.SoloAlReabrir;
         ajustes.DevolverSiempre = nuevos.DevolverSiempre;
+        ajustes.TodasAbiertas = nuevos.TodasAbiertas;
         ajustes.Idioma = nuevos.Idioma;
         ajustes.AtajosDisposicion = nuevos.AtajosDisposicion;
         ajustes.Excluidos = new List<string>(nuevos.Excluidos);

@@ -740,7 +740,7 @@ sealed class GestorReglas {
     // "Code · Proyectos": what tells two windows of the picker apart.
     public string DetalleCandidata(IntPtr h) {
         VentanaRegla ventana;
-        return candidatasAnclaje.TryGetValue(h, out ventana) && ventana != null ? DetalleDe(h, ventana) : "";
+        return candidatasAnclaje.TryGetValue(h, out ventana) && ventana != null ? DetalleDe(h, ventana, true) : "";
     }
 
     public sealed class Abierta {
@@ -749,16 +749,20 @@ sealed class GestorReglas {
     }
 
     // Open windows that are not pinned, for the list of the panel. Read only: the picker's marks are left alone.
-    public List<Abierta> Abiertas() {
+    // Only those of the current desktop unless every one is asked for.
+    public List<Abierta> Abiertas(bool todas) {
         var ventanas = new List<IntPtr>();
         Nat.EnumWindows(delegate(IntPtr h, IntPtr l) { ventanas.Add(h); return true; }, IntPtr.Zero);
         var resultado = new List<Abierta>();
+        Guid actual = escritorios.Actual();
+        if (actual == Guid.Empty) todas = true;
         foreach (var h in ventanas) {
             if (!Anclable(h) || Vinculada(h) != null || anclada(h) != false) continue;
+            if (!todas && escritorios.Real(h) != actual) continue;
             var ventana = Identificar(h);
             if (ventana == null) continue;
             resultado.Add(new Abierta { Ventana = h, Titulo = ventana.Nombre.Length > 0 ? ventana.Nombre : ventana.Clase,
-                Detalle = DetalleDe(h, ventana) });
+                Detalle = DetalleDe(h, ventana, todas) });
         }
         // By program and desktop, not by z-order, so the list does not jump around as windows get the focus.
         resultado.Sort((a, b) => {
@@ -769,7 +773,7 @@ sealed class GestorReglas {
         return resultado;
     }
 
-    string DetalleDe(IntPtr h, VentanaRegla ventana) {
+    string DetalleDe(IntPtr h, VentanaRegla ventana, bool conEscritorio) {
         string programa = PanelAnclajes.NombrePrograma(ventana.Aplicacion);
         if (PanelAnclajes.EsIdOpaco(programa)) {
             uint pid;
@@ -777,7 +781,7 @@ sealed class GestorReglas {
             try { using (var p = System.Diagnostics.Process.GetProcessById((int)pid)) programa = p.ProcessName; }
             catch (Exception) { programa = ""; }
         }
-        string donde = escritorios.Nombre(escritorios.Real(h));
+        string donde = conEscritorio ? escritorios.Nombre(escritorios.Real(h)) : "";
         return programa.Length == 0 ? donde : donde.Length == 0 ? programa : programa + " · " + donde;
     }
 

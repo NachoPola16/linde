@@ -7,7 +7,7 @@ Version 1.2.0 recovers window positions when the same monitors return, for pinne
 - **A window opened later stays on the current desktop**: its position and size still come back. It returns to its saved desktop in the first five minutes after signing in, with **Abrir los programas que faltan**, with a restore, or always with the new setting **Devolver siempre las ventanas a su escritorio** (off by default), which also shows a notification saying where the window went.
 - **A pending pin no longer takes a new window** of a program that stayed open: position and "only candidate" only count when the program started after the pin lost its window.
 - **Pin window…** lists the windows of every desktop, with program and desktop.
-- **Open windows** under the pinned ones in the panel, ready to pin with a double-click, Enter or the button.
+- **Open windows** in a third column of the panel, each row with its own Pin button (double-click and Enter too); only the current desktop unless **Show all desktops** is ticked (saved).
 - **Rectangles outside every monitor** are not saved or restored (the helper case below).
 - **Win+Alt+A** shows what it pinned or unpinned; **Esc** closes the panel; screen readers read the program and desktops of each row; the focused button is outlined.
 

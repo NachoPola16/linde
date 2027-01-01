@@ -1319,7 +1319,7 @@ static class Pruebas {
                 Verificar(gestor.DisponiblesParaAnclar().ContainsKey(otra.Handle) && gestor.DetalleCandidata(otra.Handle).Contains(" · "),
                     "el selector dice programa y escritorio: " + gestor.DetalleCandidata(otra.Handle));
                 gestor.CerrarSelectorAnclaje();
-                Verificar(gestor.Abiertas().Exists(v => v.Ventana == otra.Handle && v.Titulo == "OtraCosa" && v.Detalle.Length > 0),
+                Verificar(gestor.Abiertas(false).Exists(v => v.Ventana == otra.Handle && v.Titulo == "OtraCosa" && v.Detalle.Length > 0),
                     "la lista de abiertas del panel incluye la ventana sin anclar");
             } finally { gestor.CerrarSelectorAnclaje(); }
         }

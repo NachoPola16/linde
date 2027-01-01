@@ -314,9 +314,13 @@ sealed class PanelAnclajes : VentanaLinde {
     // The windows that are open and not pinned, under the pinned ones.
     readonly ListBox abiertas = new ListaVentanas {
         DosLineas = true, Dock = DockStyle.Fill, BackColor = TemaLinde.Superficie, BorderStyle = BorderStyle.None,
-        IntegralHeight = false, AccessibleName = Textos.PanelVentanasDeEsteEscritorio
+        IntegralHeight = false, AccessibleName = Textos.PanelVentanasDeEsteEscritorio,
+        Accion = Textos.PanelBotonAnclar.Replace("&", "")
     };
-    readonly Button anclarAbierta = Boton(Textos.PanelBotonAnclar);
+    readonly Label sinAbiertas = new Label {
+        Dock = DockStyle.Fill, Tag = "superficie", TextAlign = ContentAlignment.MiddleCenter, Text = Textos.PanelSinAbiertas
+    };
+    readonly CheckBox verTodas = new CasillaLinde { Text = Textos.PanelVerTodas, AutoSize = true };
     readonly ToolTip rotulo = new ToolTip();
     int filaRotulo = -1;
     readonly Label estado = new Label {
@@ -369,12 +373,13 @@ sealed class PanelAnclajes : VentanaLinde {
         Font = cuerpoTexto;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(790, 660);
-        MinimumSize = new Size(660, 560);
+        ClientSize = new Size(1100, 540);
+        MinimumSize = new Size(920, 470);
 
-        var cuerpo = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5, Padding = new Padding(22, 18, 22, 14) };
-        cuerpo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
-        cuerpo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
+        var cuerpo = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 5, Padding = new Padding(22, 18, 22, 14) };
+        cuerpo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 31));
+        cuerpo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+        cuerpo.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         cuerpo.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -385,21 +390,26 @@ sealed class PanelAnclajes : VentanaLinde {
         cabeceraAcciones.Controls.Add(configurar);
         cabeceraAcciones.Controls.Add(anclar);
         cuerpo.Controls.Add(cabeceraAcciones, 1, 0);
+        cuerpo.SetColumnSpan(cabeceraAcciones, 2);
         var separador = new Label { Height = 1, Dock = DockStyle.Fill, Margin = new Padding(3, 10, 3, 12), Tag = "linea" };
         cuerpo.Controls.Add(separador, 0, 1);
-        cuerpo.SetColumnSpan(separador, 2);
+        cuerpo.SetColumnSpan(separador, 3);
         cuerpo.Controls.Add(Cabecera(Textos.PanelCabeceraVentanas), 0, 2);
         var cabeceraDetalle = Cabecera(Textos.PanelCabeceraEscritorios);
         cabeceraDetalle.Margin = new Padding(15, 2, 3, 9);
         cuerpo.Controls.Add(cabeceraDetalle, 1, 2);
+        var cabeceraAbiertas = Cabecera(Textos.PanelVentanasDeEsteEscritorio);
+        cabeceraAbiertas.Margin = new Padding(15, 2, 3, 9);
+        cuerpo.Controls.Add(cabeceraAbiertas, 2, 2);
         var lateral = new Panel { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0), Tag = "superficie" };
         lateral.Controls.Add(reglas);
         lateral.Controls.Add(vacio);
-        cuerpo.Controls.Add(Izquierda(lateral), 0, 3);
+        cuerpo.Controls.Add(lateral, 0, 3);
+        cuerpo.Controls.Add(Abiertas(), 2, 3);
         cuerpo.Controls.Add(DisposicionDetalle(), 1, 3);
         MostrarAyuda();
         cuerpo.Controls.Add(ayuda, 0, 4);
-        cuerpo.SetColumnSpan(ayuda, 2);
+        cuerpo.SetColumnSpan(ayuda, 3);
         Controls.Add(cuerpo);
         estado.Parent.Resize += delegate {
             estado.MaximumSize = new Size(Math.Max(1, estado.Parent.ClientSize.Width - estado.Margin.Horizontal - 2), 0);
@@ -440,13 +450,19 @@ sealed class PanelAnclajes : VentanaLinde {
             var opcion = fila < 0 || fila >= reglas.Items.Count ? null : (Opcion<Regla>)reglas.Items[fila];
             rotulo.SetToolTip(reglas, opcion == null ? "" : opcion.Valor.Nombre);
         };
-        anclarAbierta.Click += delegate { AnclarAbierta(); };
+        abiertas.Items.Clear();
+        verTodas.Checked = ajustes.TodasAbiertas;
+        ((ListaVentanas)abiertas).AccionPulsada += delegate(int fila) { abiertas.SelectedIndex = fila; AnclarAbierta(); };
+        verTodas.CheckedChanged += delegate {
+            var nuevos = ajustes.Copia();
+            nuevos.TodasAbiertas = verTodas.Checked;
+            guardarAjustes(nuevos);
+            RefrescarAbiertas();
+        };
         abiertas.DoubleClick += delegate { AnclarAbierta(); };
         abiertas.KeyDown += delegate(object sender, KeyEventArgs e) {
             if (e.KeyCode == Keys.Enter) { e.Handled = true; AnclarAbierta(); }
         };
-        abiertas.SelectedIndexChanged += delegate { anclarAbierta.Enabled = abiertas.SelectedIndex >= 0; };
-        anclarAbierta.Enabled = false;
         refresco.Tick += delegate { Refrescar(); };
         Refrescar();
         refresco.Start();
@@ -457,30 +473,25 @@ sealed class PanelAnclajes : VentanaLinde {
         return base.ProcessCmdKey(ref msg, tecla);
     }
 
-    TableLayoutPanel Izquierda(Control ancladas) {
-        var columna = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Margin = Padding.Empty };
+    TableLayoutPanel Abiertas() {
+        var columna = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(12, 0, 0, 0) };
         columna.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        columna.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        columna.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+        columna.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         columna.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        columna.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
-        columna.Controls.Add(ancladas, 0, 0);
-        columna.SetColumnSpan(ancladas, 2);
-        var cabecera = Cabecera(Textos.PanelVentanasDeEsteEscritorio);
-        cabecera.Anchor = AnchorStyles.Left;
-        columna.Controls.Add(cabecera, 0, 1);
-        anclarAbierta.Anchor = AnchorStyles.Right;
-        columna.Controls.Add(anclarAbierta, 1, 1);
         var caja = new Panel { Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 0), Tag = "superficie" };
         caja.Controls.Add(abiertas);
-        columna.Controls.Add(caja, 0, 2);
-        columna.SetColumnSpan(caja, 2);
+        caja.Controls.Add(sinAbiertas);
+        columna.Controls.Add(caja, 0, 0);
+        verTodas.Margin = new Padding(3, 10, 3, 0);
+        columna.Controls.Add(verTodas, 0, 1);
         return columna;
     }
 
     // Rebuilt only when something changed, keeping the selected window and the scroll position.
     void RefrescarAbiertas() {
-        var ahora = gestor.Abiertas();
+        var ahora = gestor.Abiertas(verTodas.Checked);
+        sinAbiertas.Visible = ahora.Count == 0;
+        abiertas.Visible = ahora.Count > 0;
         bool igual = ahora.Count == abiertas.Items.Count;
         for (int i = 0; igual && i < ahora.Count; i++) {
             var fila = (Opcion<IntPtr>)abiertas.Items[i];
@@ -498,7 +509,6 @@ sealed class PanelAnclajes : VentanaLinde {
             }
             if (abiertas.Items.Count > 0) abiertas.TopIndex = Math.Min(arriba, abiertas.Items.Count - 1);
         } finally { abiertas.EndUpdate(); }
-        anclarAbierta.Enabled = abiertas.SelectedIndex >= 0;
     }
 
     void AnclarAbierta() {
