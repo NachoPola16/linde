@@ -34,6 +34,7 @@ sealed class Regla {
     internal readonly List<DestinoEscritorio> Destinos = new List<DestinoEscritorio>();
     internal string Aplicacion, Clase;
     internal uint Proceso;
+    internal DateTime PendienteDesde = DateTime.Now;     // since when the rule has no window
     internal Guid Ultimo;                              // last allowed desktop visited
     internal string Id = Guid.NewGuid().ToString("N");
     internal string Sitio = "";                        // last "x,y,width,height", to recognise a reopened window
@@ -68,6 +69,10 @@ sealed class GestorReglas {
     Exception errorCarga;
 
     public List<Regla> Reglas { get { return reglas; } }
+    // True while the programs that start with Windows are still opening; tests and the resident set it.
+    public Func<bool> Arrancando = delegate { return false; };
+    // When a process started; tests replace it.
+    public Func<uint, DateTime?> InicioDe = Disposicion.InicioProceso;
     public HashSet<IntPtr> Activas { get { return activas; } }
 
     public GestorReglas(Escritorios escritorios, Func<IntPtr, bool?> anclada,
@@ -370,7 +375,7 @@ sealed class GestorReglas {
         foreach (var regla in reglas) {
             if (regla.Ventana == IntPtr.Zero) continue;
             if (Viva(regla)) activas.Add(regla.Ventana);
-            else { regla.Ventana = IntPtr.Zero; cerrada = true; }
+            else { regla.Ventana = IntPtr.Zero; regla.PendienteDesde = DateTime.Now; cerrada = true; }
         }
         sueltas.RemoveWhere(h => !Nat.IsWindow(h));
         activas.UnionWith(sueltas);
@@ -439,7 +444,7 @@ sealed class GestorReglas {
         // 3) same program and exactly the place it was in: browsers reopen their windows where they were
         foreach (var regla in pendientes) {
             if (regla.Ventana != IntPtr.Zero || regla.Sitio.Length == 0) continue;
-            var enSitio = ventanas.FindAll(v => v.Coincide(regla) && Sitio(v.Handle) == regla.Sitio);
+            var enSitio = ventanas.FindAll(v => v.Coincide(regla) && Sitio(v.Handle) == regla.Sitio && Reabierta(regla, v));
             if (enSitio.Count != 1 || pendientes.Exists(r => r != regla && r.Ventana == IntPtr.Zero &&
                     enSitio[0].Coincide(r) && r.Sitio == regla.Sitio)) continue;
             Asociar(regla, enSitio[0].Handle);
@@ -449,7 +454,8 @@ sealed class GestorReglas {
             if (regla.Ventana != IntPtr.Zero) continue;
             var coincidencias = ventanas.FindAll(v => v.Coincide(regla));
             if (coincidencias.Count != 1 ||
-                pendientes.FindAll(r => r.Ventana == IntPtr.Zero && coincidencias[0].Coincide(r)).Count != 1) continue;
+                pendientes.FindAll(r => r.Ventana == IntPtr.Zero && coincidencias[0].Coincide(r)).Count != 1 ||
+                !Reabierta(regla, coincidencias[0])) continue;
             Asociar(regla, coincidencias[0].Handle);
             ventanas.Remove(coincidencias[0]);
         }
@@ -474,6 +480,16 @@ sealed class GestorReglas {
             falloGuardado = true;
             examinarDeNuevo = DateTime.UtcNow.AddSeconds(15);
         }
+    }
+
+    // Without the title to go by, a window is only taken for the rule's own when its program started after the
+    // rule lost its window (or Windows is still starting): a new window of a program that stayed open is not it.
+    bool Reabierta(Regla regla, VentanaRegla ventana) {
+        if (ventana.Clase == "ApplicationFrameWindow" || Arrancando()) return true;   // Store apps share an old host process
+        uint pid;
+        GetWindowThreadProcessId(ventana.Handle, out pid);
+        DateTime? inicio = InicioDe(pid);
+        return inicio != null && inicio.Value >= regla.PendienteDesde.AddSeconds(-10);
     }
 
     Regla Nueva(VentanaRegla ventana) {
@@ -656,7 +672,7 @@ sealed class GestorReglas {
         }, IntPtr.Zero);
         try {
             foreach (var h in ventanas) {
-                if (!DisponibleEnEscritorio(h) || Vinculada(h) != null || anclada(h) != false) continue;
+                if (!Anclable(h) || Vinculada(h) != null || anclada(h) != false) continue;
                 // A window that reuses the HWND will not inherit this property.
                 if (!SetProp(h, marcaSelector, new IntPtr(1))) continue;
                 candidatasAnclaje.Add(h, null);
@@ -680,7 +696,7 @@ sealed class GestorReglas {
     public Regla AnclarSeleccionada(IntPtr h) {
         string noDisponible = Textos.ReglaVentanaNoDisponible;
         VentanaRegla original;
-        if (!candidatasAnclaje.TryGetValue(h, out original) || !DisponibleEnEscritorio(h) ||
+        if (!candidatasAnclaje.TryGetValue(h, out original) || !Anclable(h) ||
             GetProp(h, marcaSelector) == IntPtr.Zero) throw new InvalidOperationException(noDisponible);
         var ventana = Identificar(h);
         if (ventana == null || original.Clase != ventana.Clase ||
@@ -710,10 +726,30 @@ sealed class GestorReglas {
         marcaSelector = null;
     }
 
-    bool DisponibleEnEscritorio(IntPtr h) {
+    // A window the user can see on this desktop or another one; not those hidden by their app or suspended by Windows.
+    bool Anclable(IntPtr h) {
+        if (!Candidata(h)) return false;
         int oculta;
-        return Candidata(h) && escritorios.EnActual(h) &&
-            (Nat.DwmGetWindowAttribute(h, 14, out oculta, 4) != 0 || oculta == 0);
+        if (Nat.DwmGetWindowAttribute(h, 14, out oculta, 4) != 0) oculta = 0;
+        if (oculta == 0 && escritorios.EnActual(h)) return true;
+        if (oculta != 0 && oculta != 2) return false;                 // 2: cloaked by the shell
+        Guid suyo = escritorios.Real(h);
+        return suyo != Guid.Empty && suyo != escritorios.Actual();
+    }
+
+    // "Code · Proyectos": what tells two windows of the picker apart.
+    public string DetalleCandidata(IntPtr h) {
+        VentanaRegla ventana;
+        if (!candidatasAnclaje.TryGetValue(h, out ventana) || ventana == null) return "";
+        string programa = PanelAnclajes.NombrePrograma(ventana.Aplicacion);
+        if (PanelAnclajes.EsIdOpaco(programa)) {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            try { using (var p = System.Diagnostics.Process.GetProcessById((int)pid)) programa = p.ProcessName; }
+            catch (Exception) { programa = ""; }
+        }
+        string donde = escritorios.Nombre(escritorios.Real(h));
+        return programa.Length == 0 ? donde : donde.Length == 0 ? programa : programa + " · " + donde;
     }
 
     bool Candidata(IntPtr h) {

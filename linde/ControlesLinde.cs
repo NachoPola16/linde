@@ -78,7 +78,7 @@ sealed class ListaEscritorios : CheckedListBox {
 }
 
 // An item that carries a second, quieter line (which program it is, where it appears).
-interface IDetalle { string Detalle { get; } }
+interface IDetalle { string Titulo { get; } string Detalle { get; } }
 
 sealed class ListaVentanas : ListBox {
     bool dosLineas;
@@ -117,7 +117,7 @@ sealed class ListaVentanas : ListBox {
             var arriba = new Rectangle(texto.X, texto.Y + 3, texto.Width, mitad - 2);
             var abajo = new Rectangle(texto.X, texto.Y + mitad, texto.Width, mitad - 3);
             const TextFormatFlags linea = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-            TextRenderer.DrawText(e.Graphics, Items[e.Index].ToString(), Font, arriba,
+            TextRenderer.DrawText(e.Graphics, detalle.Titulo, Font, arriba,
                 seleccionada ? TemaLinde.SobreAcento : ForeColor, linea);
             using (var pequena = new Font(Font.FontFamily, Math.Max(7f, Font.Size - 1.5f)))
                 TextRenderer.DrawText(e.Graphics, detalle.Detalle, pequena, abajo,
@@ -202,6 +202,10 @@ sealed class BotonTema : Button {
     protected override void OnPaint(PaintEventArgs e) {
         if (Enabled || SystemInformation.HighContrast) {
             base.OnPaint(e);
+            // The flat style barely marks the focused button: a second line does, once the keyboard is used.
+            if (Focused && ShowFocusCues && !SystemInformation.HighContrast)
+                using (var trazo = new Pen((Tag as string) == "primario" ? TemaLinde.SobreAcento : TemaLinde.Acento, 2))
+                    e.Graphics.DrawRectangle(trazo, 3, 3, Width - 7, Height - 7);
             return;
         }
         e.Graphics.Clear(BackColor);

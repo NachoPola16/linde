@@ -107,6 +107,13 @@ sealed class Disposicion {
         return lista;
     }
 
+    // False for a rectangle outside every monitor: apps park helper windows at (-32000,-32000), and putting a
+    // real window there would lose it.
+    static bool EnPantalla(Sitio s, List<Pantalla> pantallas) {
+        return pantallas.Count == 0 || pantallas.Exists(p =>
+            s.L < p.R.Right && s.L + s.W > p.R.Left && s.T < p.R.Bottom && s.T + s.H > p.R.Top);
+    }
+
     static void Situar(Sitio s, IntPtr h, List<Pantalla> pantallas) {
         var p = Pantallas.De(h, pantallas);
         if (p == null) return;
@@ -161,7 +168,7 @@ sealed class Disposicion {
                 if (nodo.HasAttribute("monitor") && o != null) {
                     s.Mon = nodo.GetAttribute("monitor"); s.Ox = o[0]; s.Oy = o[1];
                 }
-                guardadas.Add(s);
+                if (EnPantalla(Desplazar(s, pantallas), pantallas)) guardadas.Add(s);
             }
         }
         foreach (var s in guardadas) ResolverGuardada(s);
@@ -248,6 +255,7 @@ sealed class Disposicion {
                 if (Nat.IsIconic(h) && sitios.TryGetValue(h.ToInt64(), out previo)) previo.Minimizada = true;
                 continue;
             }
+            if (!EnPantalla(nuevo, pantallas)) continue;
             Nat.GetWindowThreadProcessId(h, out nuevo.Pid);
             Situar(nuevo, h, pantallas);
             Sitio anterior;
@@ -456,7 +464,7 @@ sealed class Disposicion {
         int total = 0;
         foreach (IntPtr h in ventanas) {
             var s = Nat.IsIconic(h) ? LeerMinimizada(h) : Leer(h);
-            if (s == null) continue;
+            if (s == null || !EnPantalla(s, pantallas)) continue;
             uint pid;
             Nat.GetWindowThreadProcessId(h, out pid);
             string exeActual = Exe(pid);
@@ -635,7 +643,7 @@ sealed class Disposicion {
     [DllImport("kernel32.dll")]
     static extern bool GetProcessTimes(IntPtr h, out long creacion, out long salida, out long nucleo, out long usuario);
 
-    static DateTime? InicioProceso(uint pid) {
+    internal static DateTime? InicioProceso(uint pid) {
         IntPtr proceso = OpenProcess(0x1000, false, pid);
         if (proceso == IntPtr.Zero) return null;
         try {

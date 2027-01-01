@@ -84,6 +84,16 @@ static partial class Textos {
         "そのデスクトップ",
         "其所在的桌面"); } }
 
+    public static string AvisoAnclada(string ventana) {
+        return string.Format(T("Pinned: {0}", "Anclada: {0}", "Angeheftet: {0}", "Épinglée : {0}", "Fixada: {0}", "Agganciata: {0}", "固定しました: {0}", "已固定：{0}"), ventana);
+    }
+    public static string AvisoDesanclada(string ventana) {
+        return string.Format(T("Unpinned: {0}", "Anclaje quitado: {0}", "Losgelöst: {0}", "Désépinglée : {0}", "Desafixada: {0}", "Sganciata: {0}", "固定を解除しました: {0}", "已取消固定：{0}"), ventana);
+    }
+    public static string AvisoEnviada(string ventana, string escritorio) {
+        return string.Format(T("{0} → sent to {1}", "{0} → enviada a {1}", "{0} → nach {1} geschickt", "{0} → envoyée sur {1}", "{0} → enviada para {1}", "{0} → inviata a {1}", "{0} → {1} に移動しました", "{0} → 已移到 {1}"), ventana, escritorio);
+    }
+
     public static string ResidenteEscritorioNumero(int numero) {
         return string.Format(T(
             "Desktop {0}",

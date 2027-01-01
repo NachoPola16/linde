@@ -347,10 +347,11 @@ sealed class PanelAnclajes : VentanaLinde {
 
     sealed class Opcion<T> : IDetalle {
         public readonly T Valor;
-        readonly string etiqueta;
+        public string Titulo { get; private set; }
         public string Detalle { get; set; }
-        public Opcion(T valor, string etiqueta, string detalle = null) { Valor = valor; this.etiqueta = etiqueta; Detalle = detalle; }
-        public override string ToString() { return etiqueta; }
+        public Opcion(T valor, string etiqueta, string detalle = null) { Valor = valor; Titulo = etiqueta; Detalle = detalle; }
+        // Screen readers read this: the second line of a row is part of it.
+        public override string ToString() { return string.IsNullOrEmpty(Detalle) ? Titulo : Titulo + ", " + Detalle; }
     }
 
     public PanelAnclajes(GestorReglas gestor, Escritorios escritorios, Ajustes ajustes, Action<Ajustes> guardarAjustes) {
@@ -438,6 +439,11 @@ sealed class PanelAnclajes : VentanaLinde {
         refresco.Start();
     }
 
+    protected override bool ProcessCmdKey(ref Message msg, Keys tecla) {
+        if (tecla == Keys.Escape) { Close(); return true; }
+        return base.ProcessCmdKey(ref msg, tecla);
+    }
+
     void MostrarAyuda() {
         ayuda.Text = ajustes.Atajo ? Textos.PanelAtajoActivo :
             Textos.PanelAtajoDesactivado;
@@ -497,7 +503,7 @@ sealed class PanelAnclajes : VentanaLinde {
         bool cambiaron = filas.Count != reglas.Items.Count;
         for (int i = 0; !cambiaron && i < filas.Count; i++) {
             var actual = (Opcion<Regla>)reglas.Items[i];
-            cambiaron = filas[i] != actual.Valor || Etiqueta(filas[i]) != actual.ToString() || Detalle(filas[i]) != actual.Detalle;
+            cambiaron = filas[i] != actual.Valor || Etiqueta(filas[i]) != actual.Titulo || Detalle(filas[i]) != actual.Detalle;
         }
         if (cambiaron) {
             actualizando = true;
@@ -688,14 +694,14 @@ sealed class PanelAnclajes : VentanaLinde {
                 return;
             }
             using (var dialogo = new VentanaLinde { Text = nueva ? Textos.PanelDialogoAnclar : Textos.PanelDialogoElegir, StartPosition = FormStartPosition.CenterParent,
-                ClientSize = new Size(520, 325), MinimumSize = new Size(400, 240), ShowInTaskbar = false,
+                ClientSize = new Size(520, 420), MinimumSize = new Size(400, 240), ShowInTaskbar = false,
                 AutoScaleMode = AutoScaleMode.Dpi, Font = cuerpoTexto, Icon = Icon }) {
                 var opciones = new ListaVentanas {
-                    Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None,
+                    DosLineas = nueva, Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None,
                     AccessibleName = nueva ? Textos.PanelVentanasDisponibles : Textos.PanelVentanasDe(regla.Nombre)
                 };
                 int ancho = 0;
-                foreach (var par in candidatas) opciones.Items.Add(new Opcion<IntPtr>(par.Key, par.Value));
+                foreach (var par in candidatas) opciones.Items.Add(new Opcion<IntPtr>(par.Key, par.Value, nueva ? gestor.DetalleCandidata(par.Key) : null));
                 foreach (string etiqueta in candidatas.Values)
                     ancho = Math.Max(ancho, TextRenderer.MeasureText(etiqueta, cuerpoTexto).Width);
                 opciones.HorizontalExtent = ancho + 22;

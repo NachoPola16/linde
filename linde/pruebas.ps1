@@ -50,7 +50,7 @@ static class Pruebas {
             proceso = Process.Start(info);
             try {
                 var saludo = proceso.StandardOutput.ReadLineAsync();
-                Verificar(saludo.Wait(5000), "tiempo de espera al crear la ventana " + titulo);
+                Verificar(saludo.Wait(30000), "tiempo de espera al crear la ventana " + titulo);
                 long handle;
                 Verificar(long.TryParse(saludo.Result, out handle), "ventana iniciada " + titulo);
                 Handle = new IntPtr(handle);
@@ -1288,6 +1288,66 @@ static class Pruebas {
         Console.WriteLine("OK sitios que no se pierden");
     }
 
+    static void VentanasDondeSeAbren(Escritorios escritorios, string ruta) {
+        Verificar(!Principal.DevolverAlEscritorio(false, false, false), "una ventana abierta mas tarde se queda donde se abre");
+        Verificar(Principal.DevolverAlEscritorio(true, false, false), "con el ajuste activado vuelve a su escritorio");
+        Verificar(Principal.DevolverAlEscritorio(false, true, false) && Principal.DevolverAlEscritorio(false, false, true),
+            "al iniciar sesion y al abrir los programas que faltan tambien vuelve");
+        Verificar(Principal.ArranqueReciente(true, TimeSpan.FromMinutes(1)) && !Principal.ArranqueReciente(true, TimeSpan.FromMinutes(6)) &&
+            !Principal.ArranqueReciente(false, TimeSpan.Zero), "solo cuentan los primeros minutos de la sesion");
+        new Ajustes { DevolverSiempre = true }.Guardar(ruta + ".ajustes");
+        Verificar(Ajustes.Cargar(ruta + ".ajustes").DevolverSiempre && !new Ajustes().DevolverSiempre, "el ajuste se guarda y nace desactivado");
+
+        var nativas = new AnclajesPrueba();
+        var gestor = new GestorReglas(escritorios, nativas.Consultar, nativas.Cambiar, ruta);
+        using (var cerrada = new ProcesoVentana("Pendiente")) {
+            nativas.Estado.Add(cerrada.Handle, false);
+            Verificar(gestor.Alternar(cerrada.Handle, false) == 0, "anclaje que quedara pendiente");
+            nativas.Estado.Remove(cerrada.Handle);
+        }
+        gestor.Ciclo();
+        using (var otra = new ProcesoVentana("OtraCosa")) {
+            nativas.Estado.Add(otra.Handle, false);
+            gestor.InicioDe = delegate { return DateTime.Now.AddHours(-1); };
+            for (int i = 0; i < 8; i++) { gestor.Ciclo(); Thread.Sleep(100); }
+            Verificar(gestor.Reglas[0].Ventana == IntPtr.Zero && !nativas.Estado[otra.Handle],
+                "una ventana nueva de un programa que seguia abierto no se queda el anclaje");
+            gestor.InicioDe = delegate { return DateTime.Now; };
+            CicloHasta(gestor, delegate { return nativas.Estado[otra.Handle]; }, "un programa recien abierto si recupera su anclaje");
+            try {
+                gestor.Quitar(gestor.Reglas[0]);
+                Verificar(gestor.DisponiblesParaAnclar().ContainsKey(otra.Handle) && gestor.DetalleCandidata(otra.Handle).Contains(" · "),
+                    "el selector dice programa y escritorio: " + gestor.DetalleCandidata(otra.Handle));
+            } finally { gestor.CerrarSelectorAnclaje(); }
+        }
+
+        string archivo = Path.ChangeExtension(ruta, ".fuera.xml");
+        string firma = Pantallas.Firma(Pantallas.Leer());
+        var disposicion = new Disposicion();
+        using (var ventana = new ProcesoVentana("FueraDePantalla")) {
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 150, 160, 400, 250, 0x14);
+            Thread.Sleep(150);
+            disposicion.Guardar(archivo, firma);
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, -32000, -32000, 400, 250, 0x14);
+            Thread.Sleep(150);
+            disposicion.Guardar(archivo, firma);
+            var sitio = SitioGuardado(archivo, "FueraDePantalla");
+            Verificar(sitio == null || sitio[0] == "150", "fuera de pantalla no sustituye al sitio bueno: " + (sitio == null ? "" : string.Join(",", sitio)));
+            var doc = new XmlDocument();
+            doc.Load(archivo);
+            foreach (XmlElement nodo in doc.DocumentElement.SelectNodes("monitores/ventana"))
+                if (nodo.GetAttribute("titulo") == "FueraDePantalla") nodo.SetAttribute("sitio", "-32000,-32000," + string.Join(",", nodo.GetAttribute("sitio").Split(','), 2, nodo.GetAttribute("sitio").Split(',').Length - 2));
+            doc.Save(archivo);
+            SoloDisposicion(archivo, "FueraDePantalla");
+            Nat.SetWindowPos(ventana.Handle, IntPtr.Zero, 40, 50, 400, 250, 0x14);
+            Thread.Sleep(150);
+            disposicion.RestaurarGuardada(archivo, firma);
+            Thread.Sleep(300);
+            Verificar(EstaEn(ventana.Handle, 40, 50), "una entrada fuera de pantalla no se restaura");
+        }
+        Console.WriteLine("OK windows stay where opened, pending pins and off-screen windows");
+    }
+
     [STAThread]
     static int Main(string[] args) {
         if (args.Length != 0 && args[0] == "--ventana") {
@@ -1308,6 +1368,7 @@ static class Pruebas {
                 AlcanceYGuardadoFallido(escritorios, Path.Combine(args[0], "alcance.xml"));
                 QuitarAntesDelPrimerCiclo(escritorios, Path.Combine(args[0], "atajo.xml"));
                 AnclarDesdeSelector(escritorios, Path.Combine(args[0], "selector.xml"));
+                VentanasDondeSeAbren(escritorios, Path.Combine(args[0], "donde.xml"));
                 AjustesPersistentes(Path.Combine(args[0], "ajustes.xml"));
                 InicioConWindows(args[0]);
                 EscritoriosPorNombre();

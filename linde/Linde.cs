@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyProduct("Linde")]
 [assembly: System.Reflection.AssemblyTitle("Linde")]
-[assembly: System.Reflection.AssemblyFileVersion("1.8.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.9.0.0")]
 
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IServiceProv { [PreserveSig] int QueryService(ref Guid s, ref Guid r, [MarshalAs(UnmanagedType.Interface)] out object o); }
@@ -148,6 +148,7 @@ class Principal : Form {
         InitCom();
         escritorios = new Escritorios();
         gestor = new GestorReglas(escritorios, ConsultarAnclaje, CambiarAnclaje);
+        gestor.Arrancando = delegate { return ArranqueReciente(arranqueDeSesion, DateTime.Now - inicio); };
         disposicion.EscritorioDe = escritorios.De;
         disposicion.NombreDe = escritorios.Nombre;
         disposicion.IndiceDe = escritorios.Indice;
@@ -197,6 +198,7 @@ class Principal : Form {
         ajustes.Colocar = nuevos.Colocar;
         ajustes.Todas = nuevos.Todas;
         ajustes.SoloAlReabrir = nuevos.SoloAlReabrir;
+        ajustes.DevolverSiempre = nuevos.DevolverSiempre;
         ajustes.Idioma = nuevos.Idioma;
         ajustes.AtajosDisposicion = nuevos.AtajosDisposicion;
         ajustes.Excluidos = new List<string>(nuevos.Excluidos);
@@ -255,6 +257,37 @@ class Principal : Form {
         return msDesdeArranqueDeWindows < 20UL * 60 * 1000;
     }
     readonly bool arranqueDeSesion = EsArranqueDeSesion(GetTickCount64());
+
+    // The minutes after signing in, while the programs that start with Windows are still opening their windows.
+    internal static bool ArranqueReciente(bool arranqueDeSesion, TimeSpan vivo) { return arranqueDeSesion && vivo.TotalMinutes < 5; }
+
+    // Whether a window that just opened goes back to its saved virtual desktop. Otherwise it stays where the user opened it.
+    internal static bool DevolverAlEscritorio(bool siempre, bool arranqueReciente, bool abiertaPorLinde) {
+        return siempre || arranqueReciente || abiertaPorLinde;
+    }
+
+    // Programs started by "Open missing programs": their windows go back to their desktops as they appear.
+    readonly Dictionary<string, DateTime> lanzados = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+    // Places a window that just opened and says so when it ends up on a desktop that is not on screen.
+    void Colocar(IntPtr h, Disposicion.Sitio sitio, bool anclada) {
+        DateTime hasta;
+        bool lanzada = lanzados.TryGetValue(Disposicion.Programa(sitio.Exe), out hasta) && DateTime.Now < hasta;
+        bool reciente = ArranqueReciente(arranqueDeSesion, DateTime.Now - inicio);
+        bool mover = !anclada && DevolverAlEscritorio(ajustes.DevolverSiempre, reciente, lanzada);
+        Guid antes = mover ? escritorios.De(h) : Guid.Empty;
+        disposicion.ColocarAlAbrir(h, sitio, mover);
+        if (!mover || reciente || lanzada || sitio.Escritorio == Guid.Empty || antes == sitio.Escritorio) return;
+        if (escritorios.De(h) == sitio.Escritorio && sitio.Escritorio != escritorios.Actual() && bandeja != null)
+            bandeja.Aviso(Textos.AvisoEnviada(TituloCorto(h), NombreEscritorio(sitio.Escritorio)));
+    }
+
+    static string TituloCorto(IntPtr h) {
+        var texto = new StringBuilder(512);
+        Nat.GetWindowText(h, texto, texto.Capacity);
+        string titulo = texto.ToString();
+        return titulo.Length > 60 ? titulo.Substring(0, 59) + "…" : titulo;
+    }
 
     // Saving when the resident quits keeps the layout current for the next start. Not when it quits soon after a
     // session started: some windows may not have been reopened yet and would be forgotten.
@@ -370,7 +403,7 @@ class Principal : Form {
         }
         if (c.Intento == 1) {
             // Only insist if the user is not working in that window.
-            if (!PrimerPlano(h) && c.Elegida != null) disposicion.ColocarAlAbrir(h, c.Elegida, !anclada);
+            if (!PrimerPlano(h) && c.Elegida != null) Colocar(h, c.Elegida, anclada);
             atendidas.Add(atender);
             return;
         }
@@ -393,7 +426,7 @@ class Principal : Form {
             }
             return;
         }
-        disposicion.ColocarAlAbrir(h, elegida, !anclada);
+        Colocar(h, elegida, anclada);
         // Apps such as VS Code set their own geometry a moment after showing: check once more when nobody is using it.
         if (!PrimerPlano(h))
             cola.Add(new Colocacion { H = h, Cuando = DateTime.Now.AddMilliseconds(2500), Intento = 1, Elegida = elegida });
@@ -660,6 +693,7 @@ class Principal : Form {
             try {
                 Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) });
                 abiertos++;
+                lanzados[Disposicion.Programa(exe)] = DateTime.Now.AddMinutes(2);
                 Log("Se abre '" + exe + "' desde la disposición.");
             } catch (Exception ex) { Log("No se pudo abrir '" + exe + "': " + ex.Message); }
         }
@@ -803,6 +837,8 @@ class Principal : Form {
             transcurrido >= 0 && transcurrido < 350) return 0;
         int resultado = gestor.Alternar(h, false);
         if (resultado == 0) {
+            if (bandeja != null) bandeja.Aviso(gestor.Alternar(h, true) == 10 ?
+                Textos.AvisoAnclada(TituloCorto(h)) : Textos.AvisoDesanclada(TituloCorto(h)));
             ventanaUltimoAtajo = h;
             instanteUltimoAtajo = ahora;
             ultimoAtajoWin32 = win32;

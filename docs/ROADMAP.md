@@ -2,7 +2,18 @@
 
 Version 1.2.0 recovers window positions when the same monitors return, for pinned windows or (opt-in) for every window, and can save a layout from the tray menu and restore it after a restart. Version 1.3.0 puts a window back where it was, and on the desktop it was on, when its app opens it again. Version 1.4.0 adds releases on tags and updates from inside the app. Version 1.4.1 updates a copy in place for the first time. Version 1.4.2 fixes the version the updater reported (it read the assembly name, which was always 0.0.0) and turns the prompt into a small card in the corner. Version 1.5.0 follows virtual desktops by name and position because Windows 11 26H2 issues new desktop GUIDs on every start. Version 1.6.0 adds eight interface languages and stops asking where a window goes when the window is simply new. Version 1.6.1 stops a shutdown from emptying the saved layout. Version 1.7.0 adds named layouts, a restore preview with undo, excluded programs and opening the programs that are missing.
 
+## 1.9.0 — Windows stay where you open them
+
+- **A window opened later stays on the current desktop**: its position and size still come back. It returns to its saved desktop in the first five minutes after signing in, with **Abrir los programas que faltan**, with a restore, or always with the new setting **Devolver siempre las ventanas a su escritorio** (off by default), which also shows a notification saying where the window went.
+- **A pending pin no longer takes a new window** of a program that stayed open: position and "only candidate" only count when the program started after the pin lost its window.
+- **Pin window…** lists the windows of every desktop, with program and desktop.
+- **Rectangles outside every monitor** are not saved or restored (the helper case below).
+- **Win+Alt+A** shows what it pinned or unpinned; **Esc** closes the panel; screen readers read the program and desktops of each row; the focused button is outlined.
+
 ## Investigate off-screen helper windows (30 December 2026)
+
+Fixed in 1.9.0: `Disposicion` ignores any rectangle that touches no monitor when recording, saving and loading.
+
 
 Linde 1.8.1 restored an Electron game to a 116 × 108 rectangle at (−32008, −32000) about 700–800 ms after its main window appeared. The game used an invisible 100 × 100 helper at (−32000, −32000) to keep an interactive wallpaper behind other apps. Both windows shared the executable, class and title. The game process stayed alive. With just that saved entry removed, the unchanged executable opened normally.
 
